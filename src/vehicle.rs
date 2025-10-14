@@ -7,12 +7,12 @@ use sdl2::video::Window; // FIX: Import Window type for Canvas drawing
 use std::time::Duration;
 
 // --- GEOMETRY CONSTANTS ---
-const ROAD_START_X: i32 = 310;
-const ROAD_END_X: i32 = 490;
-const ROAD_WIDTH: i32 = ROAD_END_X - ROAD_START_X; // FIX: Defined ROAD_WIDTH (180)
-const ROAD_START_Y: i32 = 310;
-const ROAD_END_Y: i32 = 490;
-const LANE_WIDTH: u32 = 30; // 180 / 6 = 30
+const ROAD_START_X: i32 = 300;
+const ROAD_END_X: i32 = 600;
+const ROAD_WIDTH: i32 = ROAD_END_X - ROAD_START_X; // FIX: Defined ROAD_WIDTH (300)
+const ROAD_START_Y: i32 = 300;
+const ROAD_END_Y: i32 = 600;
+const LANE_WIDTH: u32 = 50; // 300 / 6 = 50
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Direction {
@@ -70,8 +70,8 @@ impl Vehicle {
             // Lanes (from left to right): Southbound R (300-350), S (350-400), L (400-450)
             // Lanes (from left to right): Northbound L (450-500), S (500-550), R (550-600)
             (Direction::North, Route::Left) => (465, 900, 20, 40), // Left lane
-            (Direction::North, Route::Straight) => (515, 800, 20, 40), // Straight lane
-            (Direction::North, Route::Right) => (565, 800, 20, 40), // Right lane
+            (Direction::North, Route::Straight) => (515, 900, 20, 40), // Straight lane
+            (Direction::North, Route::Right) => (565, 900, 20, 40), // Right lane
 
             // SOUTHBOUND (Moves DOWN) - Uses West Half (X=300 to X=350)
             (Direction::South, Route::Left) => (415, -40, 20, 40), // Left lane
@@ -84,9 +84,9 @@ impl Vehicle {
             (Direction::East, Route::Right) => (-40, 565, 40, 20), // Right lane
 
             // WESTBOUND (Moves LEFT) - Uses Top Half (Y=300 to Y=350)
-            (Direction::West, Route::Left) => (800, 415, 40, 20), // Left lane
-            (Direction::West, Route::Straight) => (800, 365, 40, 20), // Straight lane
-            (Direction::West, Route::Right) => (800, 315, 40, 20), // Right lane
+            (Direction::West, Route::Left) => (900, 415, 40, 20), // Left lane
+            (Direction::West, Route::Straight) => (900, 365, 40, 20), // Straight lane
+            (Direction::West, Route::Right) => (900, 315, 40, 20), // Right lane
         };
 
         let color = match route {
@@ -156,59 +156,43 @@ impl Vehicle {
         }
     }
 
-    /// Checks if the vehicle has hit its pre-calculated turning coordinate.
+    /// Checks if the vehicle has reached its pre-calculated turning coordinate
+    /// and applies the turn when its center passes the turn point.
     fn check_and_apply_turn(&mut self) {
-        // Turn points are specific coordinates inside the intersection (310-490)
-        let turn_point = match (self.direction, self.route) {
-            // N -> W (Left)
-            (Direction::North, Route::Left) => (
-                ROAD_END_X - LANE_WIDTH as i32 / 2,
-                ROAD_START_Y + LANE_WIDTH as i32 / 2,
-            ), // (475, 325)
-            // S -> E (Left)
-            (Direction::South, Route::Left) => (
-                ROAD_START_X + LANE_WIDTH as i32 / 2,
-                ROAD_END_Y - LANE_WIDTH as i32 / 2,
-            ), // (325, 475)
-            // E -> N (Left)
-            (Direction::East, Route::Left) => (
-                ROAD_END_X - LANE_WIDTH as i32 / 2,
-                ROAD_START_Y + LANE_WIDTH as i32 / 2,
-            ), // (475, 325)
-            // W -> S (Left)
-            (Direction::West, Route::Left) => (
-                ROAD_START_X + LANE_WIDTH as i32 / 2,
-                ROAD_END_Y - LANE_WIDTH as i32 / 2,
-            ), // (325, 475)
+        // Determine turn point based on **original direction** and route
+        let (turn_x, turn_y) = match (self.direction, self.route) {
+            // NORTHBOUND
+            (Direction::North, Route::Left) => (475, 425), // North -> West (left lane)
+            (Direction::North, Route::Right) => (575, 575), // North -> East (right lane)
+            (Direction::North, Route::Straight) => (515, 400), // Straight lane center
 
-            // Right turns (Tightest turn, near the corner)
-            (Direction::North, Route::Right) => (
-                ROAD_END_X - LANE_WIDTH as i32 / 2,
-                ROAD_END_Y + LANE_WIDTH as i32 / 2,
-            ), // (475, 505) <-- Outside intersection bounds for visual turn
-            (Direction::South, Route::Right) => (
-                ROAD_START_X + LANE_WIDTH as i32 / 2,
-                ROAD_START_Y - LANE_WIDTH as i32 / 2,
-            ), // (325, 295) <-- Outside intersection bounds
-            (Direction::East, Route::Right) => (
-                ROAD_START_X - LANE_WIDTH as i32 / 2,
-                ROAD_END_Y - LANE_WIDTH as i32 / 2,
-            ), // (295, 475)
-            (Direction::West, Route::Right) => (
-                ROAD_END_X + LANE_WIDTH as i32 / 2,
-                ROAD_START_Y + LANE_WIDTH as i32 / 2,
-            ), // (505, 325)
+            // SOUTHBOUND
+            (Direction::South, Route::Left) => (425, 475), // South -> East (left lane)
+            (Direction::South, Route::Right) => (325, 325), // South -> West (right lane)
+            (Direction::South, Route::Straight) => (365, 400), // Straight lane center
 
-            // Straight: Trigger at center of intersection to signal route completion
-            (_, Route::Straight) => (
-                ROAD_START_X + ROAD_WIDTH as i32 / 2,
-                ROAD_START_Y + ROAD_WIDTH as i32 / 2,
-            ), // (400, 400)
+            // EASTBOUND
+            (Direction::East, Route::Left) => (475, 475), // East -> North (left lane)
+            (Direction::East, Route::Right) => (325, 575), // East -> South (right lane)
+            (Direction::East, Route::Straight) => (450, 365), // Straight lane center
+
+            // WESTBOUND
+            (Direction::West, Route::Left) => (425, 425), // West -> South (left lane)
+            (Direction::West, Route::Right) => (575, 325), // West -> North (right lane)
+            (Direction::West, Route::Straight) => (400, 515), // Straight lane center
         };
 
-        let point_rect = Rect::new(turn_point.0, turn_point.1, 1, 1);
+        // Define small rectangle around turn point (10x10 region)
+        let turn_region = Rect::new(turn_x - 5, turn_y - 5, 10, 10);
 
-        if self.rect.has_intersection(point_rect) {
+        // Check if car's center is in turn region
+        let center = self.rect.center();
+        if turn_region.contains_point(center) {
+            // Snap center to exact lane center
+            let (w, h) = (self.rect.width(), self.rect.height());
+            self.rect = Rect::new(turn_x - (w as i32) / 2, turn_y - (h as i32) / 2, w, h);
+
+            // Apply the turn (updates direction and swaps width/height if needed)
             self.apply_turn();
             self.has_turned = true;
         }
@@ -231,24 +215,16 @@ impl Vehicle {
             (Direction::South, Route::Left) => Direction::East,
             (Direction::East, Route::Left) => Direction::North,
 
-            // Should be unreachable if Route is correct
             _ => self.direction,
         };
 
-        // Swap width/height if we flipped between vertical <-> horizontal movement
+        // Swap width/height if we flipped between vertical <-> horizontal
         let (w, h) = (self.rect.width(), self.rect.height());
         if (w > h && matches!(self.direction, Direction::North | Direction::South))
             || (h > w && matches!(self.direction, Direction::East | Direction::West))
         {
             let center = self.rect.center();
-            let new_w = h;
-            let new_h = w;
-            self.rect = Rect::new(
-                center.x - (new_w as i32) / 2,
-                center.y - (new_h as i32) / 2,
-                new_w,
-                new_h,
-            );
+            self.rect = Rect::new(center.x - (h as i32) / 2, center.y - (w as i32) / 2, h, w);
         }
     }
 
