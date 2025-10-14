@@ -64,29 +64,29 @@ impl Vehicle {
             _ => unreachable!(),
         };
 
-        // Determine starting position and dimensions (AVs are 20 wide/tall)
+        // Determine starting position and dimensions (AVs are 20/40 wide/heigh)
         let (x, y, w, h) = match (direction, route) {
-            // NORTHBOUND (Moves UP) - Uses East Half (X=400 to X=490)
-            // Lanes (from left to right): Southbound R (310-340), S (340-370), L (370-400)
-            // Lanes (from left to right): Northbound L (400-430), S (430-460), R (460-490)
-            (Direction::North, Route::Left) => (400, 800, 20, 40), // Left lane
-            (Direction::North, Route::Straight) => (430, 800, 20, 40), // Straight lane
-            (Direction::North, Route::Right) => (460, 800, 20, 40), // Right lane
+            // NORTHBOUND (Moves UP) - Uses East Half (X=450 to X=600)
+            // Lanes (from left to right): Southbound R (300-350), S (350-400), L (400-450)
+            // Lanes (from left to right): Northbound L (450-500), S (500-550), R (550-600)
+            (Direction::North, Route::Left) => (465, 900, 20, 40), // Left lane
+            (Direction::North, Route::Straight) => (515, 800, 20, 40), // Straight lane
+            (Direction::North, Route::Right) => (565, 800, 20, 40), // Right lane
 
-            // SOUTHBOUND (Moves DOWN) - Uses West Half (X=310 to X=400)
-            (Direction::South, Route::Left) => (370, -40, 20, 40), // Left lane
-            (Direction::South, Route::Straight) => (340, -40, 20, 40), // Straight lane
-            (Direction::South, Route::Right) => (310, -40, 20, 40), // Right lane
+            // SOUTHBOUND (Moves DOWN) - Uses West Half (X=300 to X=350)
+            (Direction::South, Route::Left) => (415, -40, 20, 40), // Left lane
+            (Direction::South, Route::Straight) => (365, -40, 20, 40), // Straight lane
+            (Direction::South, Route::Right) => (315, -40, 20, 40), // Right lane
 
-            // EASTBOUND (Moves RIGHT) - Uses Bottom Half (Y=400 to Y=490)
-            (Direction::East, Route::Left) => (-40, 400, 40, 20), // Left lane
-            (Direction::East, Route::Straight) => (-40, 430, 40, 20), // Straight lane
-            (Direction::East, Route::Right) => (-40, 460, 40, 20), // Right lane
+            // EASTBOUND (Moves RIGHT) - Uses Bottom Half (Y=350 to Y=600)
+            (Direction::East, Route::Left) => (-40, 465, 40, 20), // Left lane
+            (Direction::East, Route::Straight) => (-40, 515, 40, 20), // Straight lane
+            (Direction::East, Route::Right) => (-40, 565, 40, 20), // Right lane
 
-            // WESTBOUND (Moves LEFT) - Uses Top Half (Y=310 to Y=400)
-            (Direction::West, Route::Left) => (800, 370, 40, 20), // Left lane
-            (Direction::West, Route::Straight) => (800, 340, 40, 20), // Straight lane
-            (Direction::West, Route::Right) => (800, 310, 40, 20), // Right lane
+            // WESTBOUND (Moves LEFT) - Uses Top Half (Y=300 to Y=350)
+            (Direction::West, Route::Left) => (800, 415, 40, 20), // Left lane
+            (Direction::West, Route::Straight) => (800, 365, 40, 20), // Straight lane
+            (Direction::West, Route::Right) => (800, 315, 40, 20), // Right lane
         };
 
         let color = match route {

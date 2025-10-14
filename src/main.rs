@@ -14,13 +14,11 @@ use intersection::Intersection;
 use road::Road;
 use vehicle::{Direction, Vehicle, VelocityTier};
 
-// --- GEOMETRY CONSTANTS (180px wide road for 3 lanes per direction) ---
+// --- GEOMETRY CONSTANTS (300px wide road for 3 lanes per direction) ---
 const SCREEN_WIDTH: u32 = 900;
 const ROAD_WIDTH: u32 = 300;
 const ROAD_START_X: i32 = (SCREEN_WIDTH as i32 - ROAD_WIDTH as i32) / 2; // X=300
 const SAFE_DISTANCE: i32 = 50; // Minimum safe distance between vehicles
-
-// --- MAIN ---
 
 fn main() -> Result<(), String> {
     // Initialize SDL2 context and video subsystem
@@ -45,7 +43,7 @@ fn main() -> Result<(), String> {
     canvas.present();
 
     // Instantiate our modular components
-    // Dimensions adjusted for 300px road width (300 to 600)
+    // Dimensions adjusted for 300px road width (300 to 0)
     let road_ns = Road::new_vertical(ROAD_START_X, 0, ROAD_WIDTH, SCREEN_WIDTH);
     let road_ew = Road::new_horizontal(0, ROAD_START_X, SCREEN_WIDTH, ROAD_WIDTH);
     let intersection = Intersection::new(road_ns, road_ew);
