@@ -2,6 +2,7 @@
 mod constants;
 mod intersection;
 mod road;
+mod stats;
 mod vehicle;
 
 use rand::Rng;
@@ -14,6 +15,7 @@ use std::time::{Duration, Instant};
 use constants::*;
 use intersection::Intersection;
 use road::Road;
+use stats::display_statistics;
 use vehicle::{Direction, Vehicle, VelocityTier};
 
 fn main() -> Result<(), String> {
@@ -212,7 +214,7 @@ fn main() -> Result<(), String> {
     Ok(())
 }
 
-fn display_statistics(
+/* fn display_statistics(
     max_vehicles: usize,
     max_vel: i32,
     min_vel: i32,
@@ -244,7 +246,7 @@ fn display_statistics(
         },
         close_calls
     )
-}
+} */
 
 // --- HELPER FUNCTIONS ---
 
