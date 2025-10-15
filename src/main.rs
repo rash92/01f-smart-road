@@ -23,6 +23,10 @@ fn main() -> Result<(), String> {
     let sdl_context = sdl2::init()?;
     let video_subsystem = sdl_context.video()?;
 
+    // Initialize TTF
+    let ttf_context = sdl2::ttf::init().map_err(|e| e.to_string())?;
+    let font = ttf_context.load_font("./assets/Roboto-Regular.ttf", 16)?;
+
     // Create window and canvas
     let window = video_subsystem
         .window("AVs Simulation", SCREEN_WIDTH, SCREEN_WIDTH)
@@ -145,7 +149,7 @@ fn main() -> Result<(), String> {
 
             // STEP 2: Cleanup and Stat Collection
             vehicles.retain(|v| {
-                if is_on_screen(v) {
+                if v.is_on_screen() {
                     true
                 } else {
                     // Collect exit statistics before removal
@@ -182,13 +186,34 @@ fn main() -> Result<(), String> {
 
         // HUD: top-left panel with FPS and counts (bars)
         canvas.set_draw_color(Color::RGB(20, 20, 20));
-        let _ = canvas.fill_rect(sdl2::rect::Rect::new(8, 8, 280, 72));
+        let _ = canvas.fill_rect(sdl2::rect::Rect::new(8, 8, 280, 140));
 
         // FPS Bar (Yellow)
         let fps_cap = 120.0;
         let fps_w = ((fps_smoothed.min(fps_cap) / fps_cap) * 200.0) as u32;
         canvas.set_draw_color(Color::RGB(220, 200, 40));
         let _ = canvas.fill_rect(sdl2::rect::Rect::new(18, 18, fps_w.min(250), 14));
+
+        // === Stats Text Rendering ===
+        let stats_text = format!(
+            "FPS: {:.1}\nVehicles: {}\nCleared: {}\nAuto-Spawn: {}\nStatus: {}",
+            fps_smoothed,
+            vehicles.len(),
+            vehicles_cleared_count,
+            if auto_spawn { "ON" } else { "OFF" },
+            if paused { "PAUSED" } else { "RUNNING" }
+        );
+
+        let surface = font
+            .render(&stats_text)
+            .blended_wrapped(Color::RGB(220, 220, 220), 280)
+            .map_err(|e| e.to_string())?;
+        let texture_creator = canvas.texture_creator();
+        let texture = texture_creator
+            .create_texture_from_surface(&surface)
+            .map_err(|e| e.to_string())?;
+        let target = sdl2::rect::Rect::new(18, 38, surface.width(), surface.height());
+        canvas.copy(&texture, None, Some(target))?;
 
         canvas.present();
 
@@ -214,40 +239,6 @@ fn main() -> Result<(), String> {
     Ok(())
 }
 
-/* fn display_statistics(
-    max_vehicles: usize,
-    max_vel: i32,
-    min_vel: i32,
-    max_time: Duration,
-    min_time: Duration,
-    close_calls: i32,
-) -> String {
-    format!(
-        "--- Simulation Statistics ---\n\
-        Max number of vehicles cleared: {}\n\
-        Max velocity achieved: {} px/frame\n\
-        Min velocity achieved: {} px/frame\n\
-        Max time to clear intersection: {:.2}s\n\
-        Min time to clear intersection: {:.2}s\n\
-        Close calls (Safety distance violation): {}\n\
-        -----------------------------",
-        max_vehicles,
-        max_vel,
-        if min_vel > VelocityTier::Fast as i32 {
-            0
-        } else {
-            min_vel
-        },
-        max_time.as_secs_f32(),
-        if min_time.as_secs() == 999 {
-            0.0
-        } else {
-            min_time.as_secs_f32()
-        },
-        close_calls
-    )
-} */
-
 // --- HELPER FUNCTIONS ---
 
 /// Checks for required time gap between spawns in the same lane direction.
@@ -266,16 +257,4 @@ fn is_safe_to_spawn(
         }
     }
     true
-}
-
-/// Function to check if a vehicle is still on screen
-fn is_on_screen(vehicle: &Vehicle) -> bool {
-    let rect = vehicle.rect();
-    // Allow vehicle to fully leave the screen
-    match vehicle.direction() {
-        Direction::North => rect.y() > -50,
-        Direction::South => rect.y() < 850,
-        Direction::East => rect.x() < 850,
-        Direction::West => rect.x() > -50,
-    }
 }

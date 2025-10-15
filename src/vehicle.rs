@@ -308,6 +308,8 @@ impl Vehicle {
 
     /// Calculates the remaining distance and time required to clear the intersection.
     /// Needs to be called by the SIM manager when the vehicle enters the intersection.
+    // TODO: not yet used
+    #[allow(dead_code)]
     pub fn calculate_exit_metrics(&mut self) {
         // Distance is calculated from the current leading edge to the intersection exit line.
         let distance_to_exit: f32 = match self.direction {
@@ -341,6 +343,8 @@ impl Vehicle {
     }
 
     /// Public getter for route
+    // TODO: not yet used
+    #[allow(dead_code)]
     pub fn route(&self) -> Route {
         self.route
     }
@@ -353,5 +357,17 @@ impl Vehicle {
     pub fn draw(&self, canvas: &mut Canvas<Window>) {
         canvas.set_draw_color(self.color);
         let _ = canvas.fill_rect(self.rect);
+    }
+
+    /// method to check if a vehicle is still on screen
+    pub fn is_on_screen(&self) -> bool {
+        let rect = self.rect();
+        // Allow vehicle to fully leave the screen
+        match self.direction() {
+            Direction::North => rect.y() > -50,
+            Direction::South => rect.y() < 850,
+            Direction::East => rect.x() < 850,
+            Direction::West => rect.x() > -50,
+        }
     }
 }
