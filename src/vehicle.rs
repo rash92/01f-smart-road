@@ -1,4 +1,4 @@
-use super::constants::*;
+use crate::constants::*;
 use rand::Rng;
 use sdl2::pixels::Color;
 use sdl2::rect::Rect;

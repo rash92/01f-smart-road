@@ -3,8 +3,8 @@ use sdl2::rect::Rect;
 use sdl2::render::Canvas;
 use sdl2::video::Window;
 
-use super::constants::*;
-use super::road::Road;
+use crate::constants::*; // ⬅️ Correct way to import all global constants
+use crate::road::Road;
 
 #[allow(dead_code)]
 pub struct Intersection {
