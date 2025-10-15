@@ -9,10 +9,19 @@ use std::time::Duration;
 // --- GEOMETRY CONSTANTS ---
 const ROAD_START_X: i32 = 300;
 const ROAD_END_X: i32 = 600;
+const SCREEN_RIGHT_X: i32 = 900;
+const SCREEN_BOTTOM_Y: i32 = 900;
 const ROAD_WIDTH: i32 = ROAD_END_X - ROAD_START_X; // FIX: Defined ROAD_WIDTH (300)
 const ROAD_START_Y: i32 = 300;
 const ROAD_END_Y: i32 = 600;
 const LANE_WIDTH: u32 = 50; // 300 / 6 = 50
+const CENTER_LANE: i32 = (LANE_WIDTH / 2) as i32; // center point of vehicle front
+const CENTER_X: i32 = (ROAD_START_X + ROAD_END_X) / 2; // 450
+const CENTER_Y: i32 = (ROAD_START_Y + ROAD_END_Y) / 2; // 450
+
+// VEHICLE CONSTANTS
+const VEHICLE_MIN: u32 = 20;
+const VEHICLE_MAX: u32 = 40;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Direction {
@@ -65,28 +74,80 @@ impl Vehicle {
         };
 
         // Determine starting position and dimensions (AVs are 20/40 wide/heigh)
+        let off_screen: i32 = -(VEHICLE_MAX as i32);
+        let lane = LANE_WIDTH as i32;
+        let gap = ((LANE_WIDTH - VEHICLE_MIN) / 2) as i32; // space between lane and vehicle
+
         let (x, y, w, h) = match (direction, route) {
             // NORTHBOUND (Moves UP) - Uses East Half (X=450 to X=600)
             // Lanes (from left to right): Southbound R (300-350), S (350-400), L (400-450)
             // Lanes (from left to right): Northbound L (450-500), S (500-550), R (550-600)
-            (Direction::North, Route::Left) => (465, 900, 20, 40), // Left lane
-            (Direction::North, Route::Straight) => (515, 900, 20, 40), // Straight lane
-            (Direction::North, Route::Right) => (565, 900, 20, 40), // Right lane
+            (Direction::North, Route::Left) => {
+                (CENTER_X + gap, SCREEN_BOTTOM_Y, VEHICLE_MIN, VEHICLE_MAX)
+            } // Left lane (465,900,20,40)
+            (Direction::North, Route::Straight) => (
+                CENTER_X + lane + gap,
+                SCREEN_BOTTOM_Y,
+                VEHICLE_MIN,
+                VEHICLE_MAX,
+            ), // Straight lane (515, 900, 20, 40)
+            (Direction::North, Route::Right) => (
+                CENTER_X + lane * 2 + gap,
+                SCREEN_BOTTOM_Y,
+                VEHICLE_MIN,
+                VEHICLE_MAX,
+            ), // Right lane  (565, 900, 20, 40)
 
             // SOUTHBOUND (Moves DOWN) - Uses West Half (X=300 to X=350)
-            (Direction::South, Route::Left) => (415, -40, 20, 40), // Left lane
-            (Direction::South, Route::Straight) => (365, -40, 20, 40), // Straight lane
-            (Direction::South, Route::Right) => (315, -40, 20, 40), // Right lane
+            (Direction::South, Route::Left) => {
+                (CENTER_X - lane + gap, off_screen, VEHICLE_MIN, VEHICLE_MAX)
+            } // Left lane (415, -40, 20, 40)
+            (Direction::South, Route::Straight) => (
+                CENTER_X - lane * 2 + gap,
+                off_screen,
+                VEHICLE_MIN,
+                VEHICLE_MAX,
+            ), // Straight lane (365, -40, 20, 40)
+            (Direction::South, Route::Right) => (
+                CENTER_X - lane * 3 + gap,
+                off_screen,
+                VEHICLE_MIN,
+                VEHICLE_MAX,
+            ), // Right lane (315, -40, 20, 40)
 
             // EASTBOUND (Moves RIGHT) - Uses Bottom Half (Y=350 to Y=600)
-            (Direction::East, Route::Left) => (-40, 465, 40, 20), // Left lane
-            (Direction::East, Route::Straight) => (-40, 515, 40, 20), // Straight lane
-            (Direction::East, Route::Right) => (-40, 565, 40, 20), // Right lane
+            (Direction::East, Route::Left) => {
+                (off_screen, CENTER_Y + gap, VEHICLE_MAX, VEHICLE_MIN)
+            } // Left lane (-40, 465, 40, 20)
+            (Direction::East, Route::Straight) => {
+                (off_screen, CENTER_Y + lane + gap, VEHICLE_MAX, VEHICLE_MIN)
+            } // Straight lane (-40, 515, 40, 20)
+            (Direction::East, Route::Right) => (
+                off_screen,
+                CENTER_Y + lane * 2 + gap,
+                VEHICLE_MAX,
+                VEHICLE_MIN,
+            ), // Right lane (-40, 565, 40, 20)
 
             // WESTBOUND (Moves LEFT) - Uses Top Half (Y=300 to Y=350)
-            (Direction::West, Route::Left) => (900, 415, 40, 20), // Left lane
-            (Direction::West, Route::Straight) => (900, 365, 40, 20), // Straight lane
-            (Direction::West, Route::Right) => (900, 315, 40, 20), // Right lane
+            (Direction::West, Route::Left) => (
+                SCREEN_RIGHT_X,
+                CENTER_Y - lane + gap,
+                VEHICLE_MAX,
+                VEHICLE_MIN,
+            ), // Left lane
+            (Direction::West, Route::Straight) => (
+                SCREEN_RIGHT_X,
+                CENTER_Y - lane * 2 + gap,
+                VEHICLE_MAX,
+                VEHICLE_MIN,
+            ), // Straight lane
+            (Direction::West, Route::Right) => (
+                SCREEN_RIGHT_X,
+                CENTER_Y - lane * 3 + gap,
+                VEHICLE_MAX,
+                VEHICLE_MIN,
+            ), // Right lane
         };
 
         let color = match route {
@@ -159,27 +220,49 @@ impl Vehicle {
     /// Checks if the vehicle has reached its pre-calculated turning coordinate
     /// and applies the turn when its center passes the turn point.
     fn check_and_apply_turn(&mut self) {
+        let lane = LANE_WIDTH as i32;
+
         // Determine turn point based on **original direction** and route
         let (turn_x, turn_y) = match (self.direction, self.route) {
             // NORTHBOUND
-            (Direction::North, Route::Left) => (475, 425), // North -> West (left lane)
-            (Direction::North, Route::Right) => (575, 575), // North -> East (right lane)
-            (Direction::North, Route::Straight) => (515, 400), // Straight lane center
+            (Direction::North, Route::Left) => (CENTER_X + CENTER_LANE, CENTER_Y - CENTER_LANE), // North -> West (left lane) (475,425)
+            (Direction::North, Route::Right) => (
+                CENTER_X + lane * 2 + CENTER_LANE,
+                CENTER_Y + lane * 2 + CENTER_LANE,
+            ), // North -> East (right lane)  (575, 575)
+            (Direction::North, Route::Straight) => {
+                (CENTER_X + lane + CENTER_LANE, CENTER_Y + lane + CENTER_LANE)
+            } // Straight lane center (525,525 )
 
             // SOUTHBOUND
-            (Direction::South, Route::Left) => (425, 475), // South -> East (left lane)
-            (Direction::South, Route::Right) => (325, 325), // South -> West (right lane)
-            (Direction::South, Route::Straight) => (365, 400), // Straight lane center
+            (Direction::South, Route::Left) => (CENTER_X - CENTER_LANE, CENTER_Y + CENTER_LANE), // South -> East (left lane) (425,475)
+            (Direction::South, Route::Right) => (
+                CENTER_X - lane * 2 - CENTER_LANE,
+                CENTER_Y - lane * 2 - CENTER_LANE,
+            ), // South -> West (right lane) (325,325)
+            (Direction::South, Route::Straight) => {
+                (CENTER_X + lane - CENTER_LANE, CENTER_Y + lane - CENTER_LANE)
+            } // Straight lane center (475,475)
 
             // EASTBOUND
-            (Direction::East, Route::Left) => (475, 475), // East -> North (left lane)
-            (Direction::East, Route::Right) => (325, 575), // East -> South (right lane)
-            (Direction::East, Route::Straight) => (450, 365), // Straight lane center
+            (Direction::East, Route::Left) => (CENTER_X + CENTER_LANE, CENTER_Y + CENTER_LANE), // East -> North (left lane) (475, 475)
+            (Direction::East, Route::Right) => (
+                CENTER_X - lane * 2 - CENTER_LANE,
+                CENTER_Y + lane * 2 + CENTER_LANE,
+            ), // East -> South (right lane) (325, 575)
+            (Direction::East, Route::Straight) => {
+                (CENTER_X + lane + CENTER_LANE, CENTER_Y + lane + CENTER_LANE)
+            } // Straight lane center (525,525)
 
             // WESTBOUND
-            (Direction::West, Route::Left) => (425, 425), // West -> South (left lane)
-            (Direction::West, Route::Right) => (575, 325), // West -> North (right lane)
-            (Direction::West, Route::Straight) => (400, 515), // Straight lane center
+            (Direction::West, Route::Left) => (CENTER_X - CENTER_LANE, CENTER_Y - CENTER_LANE), // West -> South (left lane) (425, 425)
+            (Direction::West, Route::Right) => (
+                CENTER_X + lane * 2 + CENTER_LANE,
+                CENTER_Y - lane * 2 - CENTER_LANE,
+            ), // West -> North (right lane) (575, 325)
+            (Direction::West, Route::Straight) => {
+                (CENTER_X - lane - CENTER_LANE, CENTER_Y - lane - CENTER_LANE)
+            } // Straight lane center (325,325)
         };
 
         // Define small rectangle around turn point (10x10 region)
