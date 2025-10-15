@@ -1,4 +1,5 @@
 // src/main.rs
+mod constants;
 mod intersection;
 mod road;
 mod vehicle;
@@ -10,15 +11,10 @@ use sdl2::pixels::Color;
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
+use constants::*;
 use intersection::Intersection;
 use road::Road;
 use vehicle::{Direction, Vehicle, VelocityTier};
-
-// --- GEOMETRY CONSTANTS (300px wide road for 3 lanes per direction) ---
-const SCREEN_WIDTH: u32 = 900;
-const ROAD_WIDTH: u32 = 300;
-const ROAD_START_X: i32 = (SCREEN_WIDTH as i32 - ROAD_WIDTH as i32) / 2; // X=300
-const SAFE_DISTANCE: i32 = 50; // Minimum safe distance between vehicles
 
 fn main() -> Result<(), String> {
     // Initialize SDL2 context and video subsystem

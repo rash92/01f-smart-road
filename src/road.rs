@@ -3,21 +3,7 @@ use sdl2::rect::Rect;
 use sdl2::render::Canvas;
 use sdl2::video::Window;
 
-// --- GEOMETRY CONSTANTS ---
-const ROAD_WIDTH: u32 = 300; // Updated to match main.rs
-const LANE_WIDTH: u32 = 50; // Updated: 300 / 6 lanes = 50
-const DASH_LEN: u32 = 15;
-const GAP_LEN: u32 = 15;
-const LINE_THICKNESS: u32 = 2; // Thickness of the lane divider lines
-const DOUBLE_LINE_GAP: i32 = 2; // Gap between the two yellow lines
-const YELLOW: Color = Color::RGB(255, 255, 0); // Yellow color for the centerline
-
-// --- INTERSECTION BOUNDS (derived from main.rs: 900x900 screen, 300px road) ---
-const INTERSECTION_START: i32 = 300;
-const INTERSECTION_END: i32 = 600;
-const SCREEN_SIZE: i32 = 900;
-// Offset to ensure lines stop before the stop line area (e.g., 15 pixels before 300/600)
-const LINE_STOP_OFFSET: i32 = 45; // <-- Updated to 45
+use super::constants::*;
 
 #[derive(Clone, Copy)]
 pub struct Road {

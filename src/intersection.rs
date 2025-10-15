@@ -3,15 +3,8 @@ use sdl2::rect::Rect;
 use sdl2::render::Canvas;
 use sdl2::video::Window;
 
-use crate::intersection;
-use crate::road::Road;
-
-// --- GEOMETRY CONSTANTS (Defined locally for consistency) ---
-const INTERSECTION_START: i32 = 300;
-const INTERSECTION_END: i32 = 600;
-const ROAD_WIDTH: u32 = 300;
-const STOP_LINE_THICKNESS: u32 = 5;
-const LINE_STOP_OFFSET: i32 = 45;
+use super::constants::*;
+use super::road::Road;
 
 #[allow(dead_code)]
 pub struct Intersection {
