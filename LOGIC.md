@@ -136,7 +136,7 @@ Edit this to instantiate the SIM manager and call its methods inside the update 
 
 - main.rs
   - is_safe_to_spawn: Too Permissive.
-    Only checks a 400ms time buffer. It does not check for a physical space between the last spawned car and the car currently at the stop line. (This needs the physical check from the earlier discussion).
+    Only checks a 400ms time buffer. It does not check for a physical space between the last spawned car and the car currently at the stop line. (This needs the physical check from the earlier discussion). -- > done. move to vehicle.rs can_spawn function
 - vehicle.rs
   Change apply_turn to Use a Rotation Queue
 

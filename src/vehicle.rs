@@ -4,7 +4,7 @@ use sdl2::pixels::Color;
 use sdl2::rect::Rect;
 use sdl2::render::Canvas;
 use sdl2::video::Window; // FIX: Import Window type for Canvas drawing
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Direction {
@@ -21,6 +21,8 @@ pub enum Route {
     Left,     // l
 }
 
+// TODO: not yet used
+#[allow(dead_code)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(i32)] // Store as i32 for easy velocity math
 pub enum VelocityTier {
@@ -32,7 +34,7 @@ pub enum VelocityTier {
 #[derive(Clone)]
 pub struct Vehicle {
     pub rect: Rect,
-    direction: Direction,
+    pub direction: Direction,
     pub current_velocity: VelocityTier,
     color: Color,
     route: Route,
@@ -154,6 +156,50 @@ impl Vehicle {
             time_to_clear: Duration::ZERO,
             distance_to_clear: 0.0,
         }
+    }
+
+    pub fn can_spawn(
+        vehicles: &[Vehicle],
+        direction: Direction,
+        current_instant: Instant,
+        last_spawn: Option<Instant>,
+    ) -> bool {
+        const MIN_SPAWN_INTERVAL: Duration = Duration::from_millis(400);
+
+        // Time-based check
+        if let Some(last) = last_spawn {
+            if current_instant.duration_since(last) < MIN_SPAWN_INTERVAL {
+                return false;
+            }
+        }
+
+        // Find the last vehicle in the same direction **and lane**
+        for v in vehicles.iter().filter(|v| v.direction == direction) {
+            match direction {
+                Direction::North => {
+                    if v.rect.y() > SCREEN_BOTTOM_Y - SAFE_DISTANCE {
+                        return false;
+                    }
+                }
+                Direction::South => {
+                    if v.rect.y() < -(VEHICLE_MAX as i32) + SAFE_DISTANCE {
+                        return false;
+                    }
+                }
+                Direction::East => {
+                    if v.rect.x() < -(VEHICLE_MAX as i32) + SAFE_DISTANCE {
+                        return false;
+                    }
+                }
+                Direction::West => {
+                    if v.rect.x() > SCREEN_RIGHT_X - SAFE_DISTANCE {
+                        return false;
+                    }
+                }
+            }
+        }
+
+        true
     }
 
     /// Primary movement and logic update per frame.
@@ -293,8 +339,6 @@ impl Vehicle {
             (Direction::West, Route::Left) => Direction::South,
             (Direction::South, Route::Left) => Direction::East,
             (Direction::East, Route::Left) => Direction::North,
-
-            _ => self.direction,
         };
 
         // Swap width/height if we flipped between vertical <-> horizontal

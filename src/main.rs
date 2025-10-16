@@ -76,7 +76,7 @@ fn main() -> Result<(), String> {
     // Time tracking
     let mut last_instant = Instant::now();
     let mut fps_smoothed: f32 = 60.0;
-    let mut last_auto_spawn = Instant::now();
+    let last_auto_spawn = Instant::now();
 
     let mut last_text_update = Instant::now();
     let mut stats_texture: Option<sdl2::render::Texture> = None;
@@ -114,8 +114,14 @@ fn main() -> Result<(), String> {
 
                     // If a valid direction key was pressed, try to spawn a vehicle
                     if let Some(dir) = direction {
-                        if is_safe_to_spawn(&vehicles, dir, &last_spawn, current_instant) {
-                            vehicles.push(Vehicle::new(dir));
+                        if Vehicle::can_spawn(
+                            &vehicles,
+                            dir,
+                            current_instant,
+                            last_spawn.get(&dir).copied(),
+                        ) {
+                            let vehicle = Vehicle::new(dir);
+                            vehicles.push(vehicle);
                             last_spawn.insert(dir, current_instant);
                         }
                     }
@@ -135,11 +141,18 @@ fn main() -> Result<(), String> {
                 3 => Direction::West,
                 _ => unreachable!(),
             };
-            if is_safe_to_spawn(&vehicles, random_dir, &last_spawn, current_instant) {
-                vehicles.push(Vehicle::new(random_dir));
+
+            if Vehicle::can_spawn(
+                &vehicles,
+                random_dir,
+                current_instant,
+                last_spawn.get(&random_dir).copied(),
+            ) {
+                let vehicle = Vehicle::new(random_dir);
+                vehicles.push(vehicle);
                 last_spawn.insert(random_dir, current_instant);
             }
-            last_auto_spawn = current_instant;
+            // else do NOT update last_auto_spawn, wait until next interval
         }
 
         // logic update
@@ -254,26 +267,4 @@ fn main() -> Result<(), String> {
     println!("{}", stats_window);
 
     Ok(())
-}
-
-// --- HELPER FUNCTIONS ---
-
-// TODO: Only checks a 400ms time buffer.
-// TODO: It does not check for a physical space between the last spawned car and the car currently at the stop line. (This needs the physical check from the earlier discussion).
-/// Checks for required time gap between spawns in the same lane direction.
-fn is_safe_to_spawn(
-    _vehicles: &[Vehicle],
-    direction: Direction,
-    last_spawn: &HashMap<Direction, Instant>,
-    last_frame_time: Instant,
-) -> bool {
-    // 400ms buffer between spawns to prevent instantaneous stacking
-    const MIN_SPAWN_INTERVAL: Duration = Duration::from_millis(400);
-
-    if let Some(last_time) = last_spawn.get(&direction) {
-        if last_frame_time.duration_since(*last_time) < MIN_SPAWN_INTERVAL {
-            return false;
-        }
-    }
-    true
 }

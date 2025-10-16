@@ -19,7 +19,7 @@ pub const CENTER_LANE_OFFSET: i32 = (LANE_WIDTH / 2) as i32; // 25 (Half lane wi
 pub const VEHICLE_MIN: u32 = 20;
 pub const VEHICLE_MAX: u32 = 40;
 
-// // Drawing Constants
+// Drawing Constants
 pub const DASH_LEN: u32 = 15;
 pub const GAP_LEN: u32 = 15;
 pub const LINE_THICKNESS: u32 = 2;
@@ -29,5 +29,4 @@ pub const LINE_STOP_OFFSET: i32 = 45; // Gap before stop line / intersection
 pub const YELLOW: sdl2::pixels::Color = sdl2::pixels::Color::RGB(255, 255, 0);
 
 // Physics
-// TODO: not use yet
-pub const SAFE_DISTANCE: i32 = 50; // Minimum safe distance between vehicles
+pub const SAFE_DISTANCE: i32 = 20; // Minimum safe distance between vehicles
