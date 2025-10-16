@@ -48,16 +48,7 @@ pub struct Vehicle {
 }
 
 impl Vehicle {
-    pub fn new(direction: Direction) -> Self {
-        let mut rng = rand::rng();
-
-        let route = match rng.random_range(0..3) {
-            0 => Route::Right,
-            1 => Route::Straight,
-            2 => Route::Left,
-            _ => unreachable!(),
-        };
-
+    pub fn new(direction: Direction, route: Route) -> Self {
         // Determine starting position and dimensions (AVs are 20/40 wide/heigh)
         let off_screen: i32 = -(VEHICLE_MAX as i32);
         let lane = LANE_WIDTH as i32;
@@ -161,44 +152,35 @@ impl Vehicle {
     pub fn can_spawn(
         vehicles: &[Vehicle],
         direction: Direction,
+        route: Route,
         current_instant: Instant,
         last_spawn: Option<Instant>,
     ) -> bool {
-        const MIN_SPAWN_INTERVAL: Duration = Duration::from_millis(400);
+        const MIN_SPAWN_INTERVAL: Duration = Duration::from_millis(120); // roughly 7 frames between each vehicle spawn
 
-        // Time-based check
+        // Time check
         if let Some(last) = last_spawn {
             if current_instant.duration_since(last) < MIN_SPAWN_INTERVAL {
                 return false;
             }
         }
 
-        // Find the last vehicle in the same direction **and lane**
-        for v in vehicles.iter().filter(|v| v.direction == direction) {
-            match direction {
-                Direction::North => {
-                    if v.rect.y() > SCREEN_BOTTOM_Y - SAFE_DISTANCE {
-                        return false;
-                    }
-                }
-                Direction::South => {
-                    if v.rect.y() < -(VEHICLE_MAX as i32) + SAFE_DISTANCE {
-                        return false;
-                    }
-                }
-                Direction::East => {
-                    if v.rect.x() < -(VEHICLE_MAX as i32) + SAFE_DISTANCE {
-                        return false;
-                    }
-                }
-                Direction::West => {
-                    if v.rect.x() > SCREEN_RIGHT_X - SAFE_DISTANCE {
-                        return false;
-                    }
-                }
+        // Lane-aware distance check
+        for v in vehicles
+            .iter()
+            .filter(|v| v.direction == direction && v.route == route)
+        {
+            let distance = match direction {
+                Direction::North => SCREEN_BOTTOM_Y - v.rect.y(),
+                Direction::South => v.rect.y() - -(VEHICLE_MAX as i32),
+                Direction::East => v.rect.x() - -(VEHICLE_MAX as i32),
+                Direction::West => SCREEN_RIGHT_X - v.rect.x(),
+            };
+
+            if distance < SAFE_DISTANCE {
+                return false;
             }
         }
-
         true
     }
 
@@ -414,5 +396,26 @@ impl Vehicle {
             Direction::East => rect.x() < 850,
             Direction::West => rect.x() > -50,
         }
+    }
+
+    pub fn gen_random_route(rng: &mut impl Rng) -> Route {
+        let random_route = match rng.random_range(0..3) {
+            0 => Route::Right,
+            1 => Route::Straight,
+            2 => Route::Left,
+            _ => unreachable!(),
+        };
+        random_route
+    }
+
+    pub fn gen_random_direction(rng: &mut impl Rng) -> Direction {
+        let random_dir = match rng.random_range(0..4) {
+            0 => Direction::North,
+            1 => Direction::South,
+            2 => Direction::East,
+            3 => Direction::West,
+            _ => unreachable!(),
+        };
+        random_dir
     }
 }

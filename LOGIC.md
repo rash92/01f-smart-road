@@ -116,6 +116,7 @@ Edit this to instantiate the SIM manager and call its methods inside the update 
 - road.rs
   - Drawing: Flawless. Correctly draws the double yellow centerline and the dashed white lane dividers, skipping the central intersection area.
 - vehicle.rs
+  - can_spawn check
   - Vehicle Placement: Correctly calculated based on the new $50 \text{px}$ lane geometry.
   - Physics (update): The movement calculation is correctly based on time delta (dt) and current_velocity (pixels = speed $\times$ time).
   - Intersection Entry: The check_intersection_entry logic is correct, flagging the vehicle once it enters the $300-600$ zone.
@@ -135,8 +136,6 @@ Edit this to instantiate the SIM manager and call its methods inside the update 
   ## function need to change
 
 - main.rs
-  - is_safe_to_spawn: Too Permissive.
-    Only checks a 400ms time buffer. It does not check for a physical space between the last spawned car and the car currently at the stop line. (This needs the physical check from the earlier discussion). -- > done. move to vehicle.rs can_spawn function
 - vehicle.rs
   Change apply_turn to Use a Rotation Queue
 

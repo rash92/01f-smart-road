@@ -5,7 +5,6 @@ mod road;
 mod stats;
 mod vehicle;
 
-use rand::Rng;
 use sdl2::event::Event;
 use sdl2::keyboard::Keycode;
 use sdl2::pixels::Color;
@@ -16,10 +15,12 @@ use constants::*;
 use intersection::Intersection;
 use road::Road;
 use stats::display_statistics;
-use vehicle::{Direction, Vehicle, VelocityTier};
+use vehicle::{Direction, Route, Vehicle, VelocityTier};
 
 // TODO: Collision Avoidance(smart_intersection.rs), Animation impliment
 fn main() -> Result<(), String> {
+    let mut rng = rand::rng();
+
     // Initialize SDL2 context and video subsystem
     let sdl_context = sdl2::init()?;
     let video_subsystem = sdl_context.video()?;
@@ -55,9 +56,6 @@ fn main() -> Result<(), String> {
 
     let mut vehicles = Vec::new();
 
-    // Track the last spawn time (using Instant now)
-    let mut last_spawn = HashMap::new();
-
     // Stats and Control variables
     let mut max_velocity_achieved = 0;
     let mut min_velocity_achieved = VelocityTier::Fast as i32 + 1;
@@ -69,14 +67,15 @@ fn main() -> Result<(), String> {
     let close_calls_count = 0;
     let mut auto_spawn = false;
 
-    let mut rng = rand::rng();
     let mut event_pump = sdl_context.event_pump()?;
     let mut paused = false;
 
     // Time tracking
+    // Track the last spawn time (using Instant now), store each instant inside their key(dir, route)
+    let mut last_spawn: HashMap<(Direction, Route), Instant> = HashMap::new();
     let mut last_instant = Instant::now();
     let mut fps_smoothed: f32 = 60.0;
-    let last_auto_spawn = Instant::now();
+    let mut last_auto_spawn = Instant::now();
 
     let mut last_text_update = Instant::now();
     let mut stats_texture: Option<sdl2::render::Texture> = None;
@@ -114,15 +113,21 @@ fn main() -> Result<(), String> {
 
                     // If a valid direction key was pressed, try to spawn a vehicle
                     if let Some(dir) = direction {
+                        // Step 2: choose route/lane
+                        let route = Vehicle::gen_random_route(&mut rng);
+
+                        // Step 3: check if spawn is safe in this lane
                         if Vehicle::can_spawn(
                             &vehicles,
                             dir,
+                            route,
                             current_instant,
-                            last_spawn.get(&dir).copied(),
+                            last_spawn.get(&(dir, route)).copied(),
                         ) {
-                            let vehicle = Vehicle::new(dir);
+                            // Step 4: create and insert vehicle
+                            let vehicle = Vehicle::new(dir, route);
                             vehicles.push(vehicle);
-                            last_spawn.insert(dir, current_instant);
+                            last_spawn.insert((dir, route), current_instant);
                         }
                     }
                 }
@@ -134,23 +139,22 @@ fn main() -> Result<(), String> {
         if auto_spawn
             && current_instant.duration_since(last_auto_spawn) > Duration::from_millis(500)
         {
-            let random_dir = match rng.random_range(0..4) {
-                0 => Direction::North,
-                1 => Direction::South,
-                2 => Direction::East,
-                3 => Direction::West,
-                _ => unreachable!(),
-            };
+            // 1. Pick random direction
+            let dir = Vehicle::gen_random_direction(&mut rng);
+            let route = Vehicle::gen_random_route(&mut rng);
 
+            // 2. Check if it's safe to spawn in this lane/route
             if Vehicle::can_spawn(
                 &vehicles,
-                random_dir,
+                dir,
+                route,
                 current_instant,
-                last_spawn.get(&random_dir).copied(),
+                last_spawn.get(&(dir, route)).copied(),
             ) {
-                let vehicle = Vehicle::new(random_dir);
+                let vehicle = Vehicle::new(dir, route);
                 vehicles.push(vehicle);
-                last_spawn.insert(random_dir, current_instant);
+                last_spawn.insert((dir, route), current_instant);
+                last_auto_spawn = current_instant; // update timer
             }
             // else do NOT update last_auto_spawn, wait until next interval
         }
