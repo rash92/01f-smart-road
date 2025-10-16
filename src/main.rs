@@ -45,6 +45,8 @@ fn main() -> Result<(), String> {
     canvas.clear();
     canvas.present();
 
+    let texture_creator = canvas.texture_creator();
+
     // Instantiate our modular components
     // Dimensions adjusted for 300px road width (300 to 0)
     let road_ns = Road::new_vertical(ROAD_START_X, 0, ROAD_WIDTH, SCREEN_WIDTH);
@@ -75,6 +77,9 @@ fn main() -> Result<(), String> {
     let mut last_instant = Instant::now();
     let mut fps_smoothed: f32 = 60.0;
     let mut last_auto_spawn = Instant::now();
+
+    let mut last_text_update = Instant::now();
+    let mut stats_texture: Option<sdl2::render::Texture> = None;
 
     'running: loop {
         let current_instant = Instant::now();
@@ -197,27 +202,36 @@ fn main() -> Result<(), String> {
         canvas.set_draw_color(Color::RGB(220, 200, 40));
         let _ = canvas.fill_rect(sdl2::rect::Rect::new(18, 18, fps_w.min(250), 14));
 
-        // === Stats Text Rendering ===
-        let stats_text = format!(
-            "FPS: {:.1}\nVehicles: {}\nCleared: {}\nAuto-Spawn: {}\nStatus: {}",
-            fps_smoothed,
-            vehicles.len(),
-            vehicles_cleared_count,
-            if auto_spawn { "ON" } else { "OFF" },
-            if paused { "PAUSED" } else { "RUNNING" }
-        );
+        // === Stats Text Rendering (update every 500ms) ===
+        if current_instant.duration_since(last_text_update) > Duration::from_millis(500) {
+            let stats_text = format!(
+                "FPS: {:.1}\nVehicles: {}\nCleared: {}\nAuto-Spawn: {}\nStatus: {}",
+                fps_smoothed,
+                vehicles.len(),
+                vehicles_cleared_count,
+                if auto_spawn { "ON" } else { "OFF" },
+                if paused { "PAUSED" } else { "RUNNING" }
+            );
 
-        let surface = font
-            .render(&stats_text)
-            .blended_wrapped(Color::RGB(220, 220, 220), 280)
-            .map_err(|e| e.to_string())?;
-        let texture_creator = canvas.texture_creator();
-        let texture = texture_creator
-            .create_texture_from_surface(&surface)
-            .map_err(|e| e.to_string())?;
-        let target = sdl2::rect::Rect::new(18, 38, surface.width(), surface.height());
-        canvas.copy(&texture, None, Some(target))?;
+            let surface = font
+                .render(&stats_text)
+                .blended_wrapped(Color::RGB(220, 220, 220), 280)
+                .map_err(|e| e.to_string())?;
 
+            // use the same texture_creator every frame
+            stats_texture = Some(
+                texture_creator
+                    .create_texture_from_surface(&surface)
+                    .map_err(|e| e.to_string())?,
+            );
+            last_text_update = current_instant;
+        }
+
+        if let Some(texture) = &stats_texture {
+            let query = texture.query();
+            let target = sdl2::rect::Rect::new(18, 38, query.width, query.height);
+            canvas.copy(texture, None, Some(target))?;
+        }
         canvas.present();
 
         // Frame Rate Capping (Attempting to maintain 60FPS)
