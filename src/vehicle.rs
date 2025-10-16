@@ -276,6 +276,7 @@ impl Vehicle {
         }
     }
 
+    // TODO: change to Use a Rotation Queue, dont swapping the dimentions, simply update the movement direction.
     /// Performs the rotation and updates the direction and dimensions.
     fn apply_turn(&mut self) {
         self.direction = match (self.direction, self.route) {

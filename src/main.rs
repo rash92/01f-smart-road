@@ -18,6 +18,7 @@ use road::Road;
 use stats::display_statistics;
 use vehicle::{Direction, Vehicle, VelocityTier};
 
+// TODO: Collision Avoidance(smart_intersection.rs), Animation impliment
 fn main() -> Result<(), String> {
     // Initialize SDL2 context and video subsystem
     let sdl_context = sdl2::init()?;
@@ -61,6 +62,8 @@ fn main() -> Result<(), String> {
     let mut max_clearance_time = Duration::ZERO;
     let mut min_clearance_time = Duration::from_secs(999);
     let mut vehicles_cleared_count = 0;
+
+    // TODO: close_calls_count Not Calculated yet: This variable is initialized to 0 but is never incremented. The SIM algorithm must detect and count safety distance violations to fulfill the statistics requirement.
     let close_calls_count = 0;
     let mut auto_spawn = false;
 
@@ -241,6 +244,8 @@ fn main() -> Result<(), String> {
 
 // --- HELPER FUNCTIONS ---
 
+// TODO: Only checks a 400ms time buffer.
+// TODO: It does not check for a physical space between the last spawned car and the car currently at the stop line. (This needs the physical check from the earlier discussion).
 /// Checks for required time gap between spawns in the same lane direction.
 fn is_safe_to_spawn(
     _vehicles: &[Vehicle],

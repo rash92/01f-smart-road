@@ -28,5 +28,6 @@ pub const STOP_LINE_THICKNESS: u32 = 5;
 pub const LINE_STOP_OFFSET: i32 = 45; // Gap before stop line / intersection
 pub const YELLOW: sdl2::pixels::Color = sdl2::pixels::Color::RGB(255, 255, 0);
 
-// // Physics
+// Physics
+// TODO: not use yet
 pub const SAFE_DISTANCE: i32 = 50; // Minimum safe distance between vehicles
