@@ -52,13 +52,14 @@ fn main() -> Result<(), String> {
     canvas.present();
 
     let texture_creator = canvas.texture_creator();
-    let texture = texture_creator.load_texture("assets/coffin_set.png")?;
+    let texture_car = texture_creator.load_texture("assets/coffin_set.png")?;
+    let texture_road = texture_creator.load_texture("assets/background.png")?;
 
     // Instantiate our modular components
     // Dimensions adjusted for 300px road width (300 to 0)
-    let road_ns = Road::new_vertical(ROAD_START_X, 0, ROAD_WIDTH, SCREEN_WIDTH);
-    let road_ew = Road::new_horizontal(0, ROAD_START_X, SCREEN_WIDTH, ROAD_WIDTH);
-    let intersection = Intersection::new(road_ns, road_ew);
+    // let road_ns = Road::new_vertical(ROAD_START_X, 0, ROAD_WIDTH, SCREEN_WIDTH);
+    // let road_ew = Road::new_horizontal(0, ROAD_START_X, SCREEN_WIDTH, ROAD_WIDTH);
+    // let intersection = Intersection::new(road_ns, road_ew);
 
     let mut vehicles = Vec::new();
 
@@ -206,13 +207,14 @@ fn main() -> Result<(), String> {
 
         canvas.set_draw_color(Color::RGB(0, 0, 0));
         canvas.clear();
-        road_ns.draw(&mut canvas);
-        road_ew.draw(&mut canvas);
-        intersection.draw(&mut canvas);
+        canvas.copy(&texture_road, None, None);
+        // road_ns.draw(&mut canvas, &texture_road);
+        // road_ew.draw(&mut canvas, &texture_road);
+        // intersection.draw(&mut canvas);
 
         // Draw vehicles only
         for vehicle in &vehicles {
-            vehicle.draw(&mut canvas, &texture);
+            vehicle.draw(&mut canvas, &texture_car);
         }
 
         // HUD: top-left panel with FPS and counts (bars)

@@ -16,8 +16,8 @@ pub const LANE_WIDTH: u32 = 50; // 300 / 6 lanes = 50
 pub const CENTER_X: i32 = (INTERSECTION_START + INTERSECTION_END) / 2; // 450
 pub const CENTER_Y: i32 = (INTERSECTION_START + INTERSECTION_END) / 2; // 450
 pub const CENTER_LANE_OFFSET: i32 = (LANE_WIDTH / 2) as i32; // 25 (Half lane width, center point of vehicle front)
-pub const VEHICLE_MIN: u32 = 20;
-pub const VEHICLE_MAX: u32 = 40;
+pub const VEHICLE_MIN: u32 = 50;
+pub const VEHICLE_MAX: u32 = 50;
 
 // Drawing Constants
 pub const DASH_LEN: u32 = 15;

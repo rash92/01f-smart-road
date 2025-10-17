@@ -386,9 +386,9 @@ impl Vehicle {
     pub fn draw(&self, canvas: &mut Canvas<Window>, texture: &Texture) {
         let sprite_rect = match self.direction{
             Direction::North=> Rect::new(0,0,64,64),
-            Direction::South => Rect::new(0,0,64,64),
-            Direction::East => Rect::new(0,0,64,64),
-            Direction::West => Rect::new(0,0,64,64),
+            Direction::South => Rect::new(128,0,64,64),
+            Direction::East => Rect::new(64,0,64,64),
+            Direction::West => Rect::new(192,0,64,64),
         };
         canvas.copy(texture, sprite_rect, self.rect);
     }
