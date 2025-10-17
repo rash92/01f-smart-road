@@ -384,11 +384,13 @@ impl Vehicle {
     }
 
     pub fn draw(&self, canvas: &mut Canvas<Window>, texture: &Texture) {
-        // canvas.set_draw_color(self.color);
-        // let _ = canvas.fill_rect(self.rect);
-        canvas.copy(texture, self.rect, self.rect);
-        canvas.present();
-
+        let sprite_rect = match self.direction{
+            Direction::North=> Rect::new(128,128,64,128),
+            Direction::South => Rect::new(128,128,64,128),
+            Direction::East => Rect::new(128,128,128,64),
+            Direction::West => Rect::new(128,128,128,64),
+        };
+        canvas.copy(texture, sprite_rect, self.rect);
     }
 
     /// method to check if a vehicle is still on screen
