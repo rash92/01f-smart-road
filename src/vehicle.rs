@@ -5,6 +5,8 @@ use sdl2::rect::Rect;
 use sdl2::render::Canvas;
 use sdl2::video::Window; // FIX: Import Window type for Canvas drawing
 use std::time::{Duration, Instant};
+use sdl2::render::{WindowCanvas, Texture};
+use sdl2::image::{self, LoadTexture, InitFlag};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Direction {
@@ -381,9 +383,12 @@ impl Vehicle {
         self.rect
     }
 
-    pub fn draw(&self, canvas: &mut Canvas<Window>) {
-        canvas.set_draw_color(self.color);
-        let _ = canvas.fill_rect(self.rect);
+    pub fn draw(&self, canvas: &mut Canvas<Window>, texture: &Texture) {
+        // canvas.set_draw_color(self.color);
+        // let _ = canvas.fill_rect(self.rect);
+        canvas.copy(texture, self.rect, self.rect);
+        canvas.present();
+
     }
 
     /// method to check if a vehicle is still on screen

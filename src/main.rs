@@ -8,6 +8,8 @@ mod vehicle;
 use sdl2::event::Event;
 use sdl2::keyboard::Keycode;
 use sdl2::pixels::Color;
+use sdl2::image::{self, LoadTexture, InitFlag};
+use sdl2::render::{WindowCanvas, Texture};
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
@@ -29,6 +31,9 @@ fn main() -> Result<(), String> {
     let ttf_context = sdl2::ttf::init().map_err(|e| e.to_string())?;
     let font = ttf_context.load_font("./assets/Roboto-Regular.ttf", 16)?;
 
+    //Initialize images
+    let _image_context = image::init(InitFlag::PNG);
+
     // Create window and canvas
     let window = video_subsystem
         .window("AVs Simulation", SCREEN_WIDTH, SCREEN_WIDTH)
@@ -47,6 +52,7 @@ fn main() -> Result<(), String> {
     canvas.present();
 
     let texture_creator = canvas.texture_creator();
+    let texture = texture_creator.load_texture("assets/hallowtiles.png")?;
 
     // Instantiate our modular components
     // Dimensions adjusted for 300px road width (300 to 0)
@@ -206,7 +212,7 @@ fn main() -> Result<(), String> {
 
         // Draw vehicles only
         for vehicle in &vehicles {
-            vehicle.draw(&mut canvas);
+            vehicle.draw(&mut canvas, &texture);
         }
 
         // HUD: top-left panel with FPS and counts (bars)
