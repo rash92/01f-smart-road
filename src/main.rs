@@ -29,7 +29,7 @@ fn main() -> Result<(), String> {
 
     // Initialize TTF
     let ttf_context = sdl2::ttf::init().map_err(|e| e.to_string())?;
-    let font = ttf_context.load_font("./assets/Roboto-Regular.ttf", 16)?;
+    let font = ttf_context.load_font("./assets/Goudy-Old-Style Bold.ttf", 16)?;
 
     //Initialize images
     let _image_context = image::init(InitFlag::PNG);
