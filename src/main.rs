@@ -52,7 +52,7 @@ fn main() -> Result<(), String> {
     canvas.present();
 
     let texture_creator = canvas.texture_creator();
-    let texture = texture_creator.load_texture("assets/hallowtiles.png")?;
+    let texture = texture_creator.load_texture("assets/coffin_set.png")?;
 
     // Instantiate our modular components
     // Dimensions adjusted for 300px road width (300 to 0)
