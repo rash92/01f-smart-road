@@ -1,21 +1,15 @@
-// src/main.rs
 mod constants;
-mod intersection;
-mod road;
 mod stats;
 mod vehicle;
 
 use sdl2::event::Event;
+use sdl2::image::{self, InitFlag, LoadTexture};
 use sdl2::keyboard::Keycode;
 use sdl2::pixels::Color;
-use sdl2::image::{self, LoadTexture, InitFlag};
-use sdl2::render::{WindowCanvas, Texture};
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use constants::*;
-use intersection::Intersection;
-use road::Road;
 use stats::display_statistics;
 use vehicle::{Direction, Route, Vehicle, VelocityTier};
 
@@ -54,12 +48,6 @@ fn main() -> Result<(), String> {
     let texture_creator = canvas.texture_creator();
     let texture_car = texture_creator.load_texture("assets/coffin_set.png")?;
     let texture_road = texture_creator.load_texture("assets/background.png")?;
-
-    // Instantiate our modular components
-    // Dimensions adjusted for 300px road width (300 to 0)
-    // let road_ns = Road::new_vertical(ROAD_START_X, 0, ROAD_WIDTH, SCREEN_WIDTH);
-    // let road_ew = Road::new_horizontal(0, ROAD_START_X, SCREEN_WIDTH, ROAD_WIDTH);
-    // let intersection = Intersection::new(road_ns, road_ew);
 
     let mut vehicles = Vec::new();
 
@@ -207,10 +195,7 @@ fn main() -> Result<(), String> {
 
         canvas.set_draw_color(Color::RGB(0, 0, 0));
         canvas.clear();
-        canvas.copy(&texture_road, None, None);
-        // road_ns.draw(&mut canvas, &texture_road);
-        // road_ew.draw(&mut canvas, &texture_road);
-        // intersection.draw(&mut canvas);
+        let _ = canvas.copy(&texture_road, None, None);
 
         // Draw vehicles only
         for vehicle in &vehicles {
