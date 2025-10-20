@@ -18,4 +18,5 @@ pub const VEHICLE_MIN: u32 = 50;
 pub const VEHICLE_MAX: u32 = 50;
 
 // Physics
+pub const PIXELS_PER_VELOCITY_UNIT: f32 = 60.0;
 pub const SAFE_DISTANCE: i32 = 30; // Minimum safe distance between vehicles

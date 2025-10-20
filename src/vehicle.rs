@@ -181,9 +181,10 @@ impl Vehicle {
         // 1. Update time in system
         self.time_in_system += dt;
 
+        // dt-based physics
         // 2. Calculate movement distance (pixels = speed * time)
         // Cast VelocityTier (i32) to f32 for multiplication
-        let speed_px_per_sec = self.current_velocity as i32 as f32 * 60.0;
+        let speed_px_per_sec = self.current_velocity as i32 as f32 * PIXELS_PER_VELOCITY_UNIT;
         let distance_moved = speed_px_per_sec * dt.as_secs_f32();
         let distance_moved = distance_moved.round() as i32; // Round to nearest pixel for SDL
 
