@@ -203,7 +203,8 @@ fn main() -> Result<(), String> {
         }
 
         // HUD: top-left panel with FPS and counts (bars)
-        canvas.set_draw_color(Color::RGB(20, 20, 20));
+        canvas.set_draw_color(Color::RGBA(20, 20, 20, 31));
+        canvas.set_blend_mode(sdl2::render::BlendMode::Blend);
         let _ = canvas.fill_rect(sdl2::rect::Rect::new(8, 8, 280, 140));
 
         // FPS Bar (Yellow)
