@@ -10,7 +10,7 @@ use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use constants::*;
-use stats::display_statistics;
+use stats::{display_statistics, display_stats_overlay};
 use vehicle::{Direction, Route, Vehicle, VelocityTier};
 
 // TODO: Collision Avoidance(smart_intersection.rs), Animation impliment
@@ -252,7 +252,20 @@ fn main() -> Result<(), String> {
         }
     }
 
-    // --- Simulation Exit: Display Statistics ---
+    // --- Simulation Exit: Display Statistics Overlay ---
+    display_stats_overlay(
+        &mut canvas,
+        &texture_creator,
+        &mut event_pump,
+        vehicles_cleared_count,
+        max_velocity_achieved,
+        min_velocity_achieved,
+        max_clearance_time,
+        min_clearance_time,
+        close_calls_count,
+    )?;
+
+    // Also print to console
     let stats_window = display_statistics(
         vehicles_cleared_count,
         max_velocity_achieved,
@@ -261,7 +274,6 @@ fn main() -> Result<(), String> {
         min_clearance_time,
         close_calls_count,
     );
-    // Print the summary statistics to the console/window
     println!("{}", stats_window);
 
     Ok(())
