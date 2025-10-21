@@ -8,3 +8,5 @@
 
 // more realistic: Cars stop before the intersection until there's a clear path
 // made edits to vehicle.rs to add methods that will be useful. Probably want a struct here that contains all vehicles with methods to do various checks. e.g. slow down all vehicles in a lane simultaneously if car in front has to slow down.
+
+// think i want some extra fields in vehicle struct, instead of just direction and how it's turning, want starting direction, ending direction and/or current direction maybe?
