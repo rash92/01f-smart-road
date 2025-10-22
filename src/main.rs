@@ -1,23 +1,17 @@
-// src/main.rs
 mod constants;
-mod intersection;
-mod road;
 mod stats;
 mod vehicle;
 mod smart_intersection;
 
 use sdl2::event::Event;
+use sdl2::image::{self, InitFlag, LoadTexture};
 use sdl2::keyboard::Keycode;
 use sdl2::pixels::Color;
-use sdl2::image::{self, LoadTexture, InitFlag};
-use sdl2::render::{WindowCanvas, Texture};
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use constants::*;
-use intersection::Intersection;
-use road::Road;
-use stats::display_statistics;
+use stats::{display_statistics, display_stats_overlay};
 use vehicle::{Direction, Route, Vehicle, VelocityTier};
 use smart_intersection::*;
 
@@ -31,7 +25,7 @@ fn main() -> Result<(), String> {
 
     // Initialize TTF
     let ttf_context = sdl2::ttf::init().map_err(|e| e.to_string())?;
-    let font = ttf_context.load_font("./assets/Roboto-Regular.ttf", 16)?;
+    let font = ttf_context.load_font("./assets/Goudy-Old-Style Bold.ttf", 16)?;
 
     //Initialize images
     let _image_context = image::init(InitFlag::PNG);
@@ -56,12 +50,6 @@ fn main() -> Result<(), String> {
     let texture_creator = canvas.texture_creator();
     let texture_car = texture_creator.load_texture("assets/coffin_set.png")?;
     let texture_road = texture_creator.load_texture("assets/background.png")?;
-
-    // Instantiate our modular components
-    // Dimensions adjusted for 300px road width (300 to 0)
-    // let road_ns = Road::new_vertical(ROAD_START_X, 0, ROAD_WIDTH, SCREEN_WIDTH);
-    // let road_ew = Road::new_horizontal(0, ROAD_START_X, SCREEN_WIDTH, ROAD_WIDTH);
-    // let intersection = Intersection::new(road_ns, road_ew);
 
     let mut vehicles = Vec::new();
 
@@ -120,23 +108,25 @@ fn main() -> Result<(), String> {
                         _ => None,
                     };
 
-                    // If a valid direction key was pressed, try to spawn a vehicle
-                    if let Some(dir) = direction {
-                        // Step 2: choose route/lane
-                        let route = Vehicle::gen_random_route(&mut rng);
+                    // If a valid direction key was pressed, try to spawn a vehicle (only when not paused)
+                    if !paused {
+                        if let Some(dir) = direction {
+                            // Step 2: choose route/lane
+                            let route = Vehicle::gen_random_route(&mut rng);
 
-                        // Step 3: check if spawn is safe in this lane
-                        if Vehicle::can_spawn(
-                            &vehicles,
-                            dir,
-                            route,
-                            current_instant,
-                            last_spawn.get(&(dir, route)).copied(),
-                        ) {
-                            // Step 4: create and insert vehicle
-                            let vehicle = Vehicle::new(dir, route);
-                            vehicles.push(vehicle);
-                            last_spawn.insert((dir, route), current_instant);
+                            // Step 3: check if spawn is safe in this lane
+                            if Vehicle::can_spawn(
+                                &vehicles,
+                                dir,
+                                route,
+                                current_instant,
+                                last_spawn.get(&(dir, route)).copied(),
+                            ) {
+                                // Step 4: create and insert vehicle
+                                let vehicle = Vehicle::new(dir, route);
+                                vehicles.push(vehicle);
+                                last_spawn.insert((dir, route), current_instant);
+                            }
                         }
                     }
                 }
@@ -144,8 +134,9 @@ fn main() -> Result<(), String> {
             }
         }
 
-        // Auto-Spawn Logic (using 'R' key)
-        if auto_spawn
+        // Auto-Spawn Logic (using 'R' key) - only when not paused
+        if !paused
+            && auto_spawn
             && current_instant.duration_since(last_auto_spawn) > Duration::from_millis(500)
         {
             // 1. Pick random direction
@@ -215,10 +206,7 @@ fn main() -> Result<(), String> {
 
         canvas.set_draw_color(Color::RGB(0, 0, 0));
         canvas.clear();
-        canvas.copy(&texture_road, None, None);
-        // road_ns.draw(&mut canvas, &texture_road);
-        // road_ew.draw(&mut canvas, &texture_road);
-        // intersection.draw(&mut canvas);
+        let _ = canvas.copy(&texture_road, None, None);
 
         // Draw vehicles only
         for vehicle in &vehicles {
@@ -226,7 +214,8 @@ fn main() -> Result<(), String> {
         }
 
         // HUD: top-left panel with FPS and counts (bars)
-        canvas.set_draw_color(Color::RGB(20, 20, 20));
+        canvas.set_draw_color(Color::RGBA(20, 20, 20, 31));
+        canvas.set_blend_mode(sdl2::render::BlendMode::Blend);
         let _ = canvas.fill_rect(sdl2::rect::Rect::new(8, 8, 280, 140));
 
         // FPS Bar (Yellow)
@@ -274,7 +263,20 @@ fn main() -> Result<(), String> {
         }
     }
 
-    // --- Simulation Exit: Display Statistics ---
+    // --- Simulation Exit: Display Statistics Overlay ---
+    display_stats_overlay(
+        &mut canvas,
+        &texture_creator,
+        &mut event_pump,
+        vehicles_cleared_count,
+        max_velocity_achieved,
+        min_velocity_achieved,
+        max_clearance_time,
+        min_clearance_time,
+        close_calls_count,
+    )?;
+
+    // Also print to console
     let stats_window = display_statistics(
         vehicles_cleared_count,
         max_velocity_achieved,
@@ -283,7 +285,6 @@ fn main() -> Result<(), String> {
         min_clearance_time,
         close_calls_count,
     );
-    // Print the summary statistics to the console/window
     println!("{}", stats_window);
 
     Ok(())

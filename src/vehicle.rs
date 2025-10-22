@@ -1,12 +1,10 @@
 use crate::constants::*;
 use rand::Rng;
-use sdl2::pixels::Color;
 use sdl2::rect::Rect;
 use sdl2::render::Canvas;
-use sdl2::video::Window; // FIX: Import Window type for Canvas drawing
+use sdl2::render::Texture;
+use sdl2::video::Window;
 use std::time::{Duration, Instant};
-use sdl2::render::{WindowCanvas, Texture};
-use sdl2::image::{self, LoadTexture, InitFlag};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Direction {
@@ -38,7 +36,6 @@ pub struct Vehicle {
     pub rect: Rect,
     pub direction: Direction,
     pub current_velocity: VelocityTier,
-    color: Color,
     route: Route,
     pub has_turned: bool,
     pub in_intersection: bool,
@@ -128,20 +125,13 @@ impl Vehicle {
             ), // Right lane
         };
 
-        let color = match route {
-            Route::Straight => Color::CYAN,
-            Route::Right => Color::YELLOW,
-            Route::Left => Color::BLUE,
-        };
-
         // All AVs start at the FASTEST speed unless slowed by traffic ahead
-        let initial_velocity = VelocityTier::Fast;
+        let initial_velocity = VelocityTier::Slow;
 
         Vehicle {
             rect: Rect::new(x, y, w, h),
             direction,
             current_velocity: initial_velocity,
-            color,
             route,
             has_turned: false,
             in_intersection: false,
@@ -179,7 +169,7 @@ impl Vehicle {
                 Direction::West => SCREEN_RIGHT_X - v.rect.x(),
             };
 
-            if distance < SAFE_DISTANCE {
+            if distance < SAFE_DISTANCE + VEHICLE_MAX as i32 {
                 return false;
             }
         }
@@ -192,7 +182,7 @@ impl Vehicle {
         self.time_in_system += dt;
 
         // 2. Calculate movement distance (pixels = speed * time)
-        // FIX: Cast VelocityTier (i32) to f32 for multiplication
+        // Cast VelocityTier (i32) to f32 for multiplication
         let speed_px_per_sec = self.current_velocity as i32 as f32 * 60.0;
         let distance_moved = speed_px_per_sec * dt.as_secs_f32();
         let distance_moved = distance_moved.round() as i32; // Round to nearest pixel for SDL
@@ -312,7 +302,7 @@ impl Vehicle {
         }
     }
 
-    // TODO: change to Use a Rotation Queue, dont swapping the dimentions, simply update the movement direction.
+    // TODO:Optional change to Use a Rotation Queue, dont swapping the dimentions, simply update the movement direction.
     /// Performs the rotation and updates the direction and dimensions.
     fn apply_turn(&mut self) {
         self.direction = match (self.direction, self.route) {
@@ -390,13 +380,13 @@ impl Vehicle {
     }
 
     pub fn draw(&self, canvas: &mut Canvas<Window>, texture: &Texture) {
-        let sprite_rect = match self.direction{
-            Direction::North=> Rect::new(0,0,64,64),
-            Direction::South => Rect::new(128,0,64,64),
-            Direction::East => Rect::new(64,0,64,64),
-            Direction::West => Rect::new(192,0,64,64),
+        let sprite_rect = match self.direction {
+            Direction::North => Rect::new(0, 0, 64, 64),
+            Direction::South => Rect::new(128, 0, 64, 64),
+            Direction::East => Rect::new(64, 0, 64, 64),
+            Direction::West => Rect::new(192, 0, 64, 64),
         };
-        canvas.copy(texture, sprite_rect, self.rect);
+        let _ = canvas.copy(texture, sprite_rect, self.rect);
     }
 
     /// method to check if a vehicle is still on screen
