@@ -106,23 +106,25 @@ fn main() -> Result<(), String> {
                         _ => None,
                     };
 
-                    // If a valid direction key was pressed, try to spawn a vehicle
-                    if let Some(dir) = direction {
-                        // Step 2: choose route/lane
-                        let route = Vehicle::gen_random_route(&mut rng);
+                    // If a valid direction key was pressed, try to spawn a vehicle (only when not paused)
+                    if !paused {
+                        if let Some(dir) = direction {
+                            // Step 2: choose route/lane
+                            let route = Vehicle::gen_random_route(&mut rng);
 
-                        // Step 3: check if spawn is safe in this lane
-                        if Vehicle::can_spawn(
-                            &vehicles,
-                            dir,
-                            route,
-                            current_instant,
-                            last_spawn.get(&(dir, route)).copied(),
-                        ) {
-                            // Step 4: create and insert vehicle
-                            let vehicle = Vehicle::new(dir, route);
-                            vehicles.push(vehicle);
-                            last_spawn.insert((dir, route), current_instant);
+                            // Step 3: check if spawn is safe in this lane
+                            if Vehicle::can_spawn(
+                                &vehicles,
+                                dir,
+                                route,
+                                current_instant,
+                                last_spawn.get(&(dir, route)).copied(),
+                            ) {
+                                // Step 4: create and insert vehicle
+                                let vehicle = Vehicle::new(dir, route);
+                                vehicles.push(vehicle);
+                                last_spawn.insert((dir, route), current_instant);
+                            }
                         }
                     }
                 }
@@ -130,8 +132,9 @@ fn main() -> Result<(), String> {
             }
         }
 
-        // Auto-Spawn Logic (using 'R' key)
-        if auto_spawn
+        // Auto-Spawn Logic (using 'R' key) - only when not paused
+        if !paused
+            && auto_spawn
             && current_instant.duration_since(last_auto_spawn) > Duration::from_millis(500)
         {
             // 1. Pick random direction
