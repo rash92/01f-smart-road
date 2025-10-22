@@ -1,6 +1,7 @@
 mod constants;
 mod stats;
 mod vehicle;
+mod smart_intersection;
 
 use sdl2::event::Event;
 use sdl2::image::{self, InitFlag, LoadTexture};
@@ -12,6 +13,7 @@ use std::time::{Duration, Instant};
 use constants::*;
 use stats::{display_statistics, display_stats_overlay};
 use vehicle::{Direction, Route, Vehicle, VelocityTier};
+use smart_intersection::*;
 
 // TODO: Collision Avoidance(smart_intersection.rs), Animation impliment
 fn main() -> Result<(), String> {
@@ -161,9 +163,15 @@ fn main() -> Result<(), String> {
         if !paused {
             // STEP 1: Apply physics movement and update stats
             // NOTE: Without the SIM manager, vehicles move at their default speed (FAST)
+            // TEMP: cloned for temporary collision detection checks
+            let all_vehicles = vehicles.clone();
             for vehicle in vehicles.iter_mut() {
                 // Vehicle movement is now based on its current velocity and time delta (dt)
                 vehicle.update(dt);
+                // TEMP: janky check to see if collision detection working, should likely not be cloning this much and do it with references instead.
+                if !vehicle.is_safe_to_move(all_vehicles.clone(), dt){
+                    println!("detected collision! at {}, {}", vehicle.rect.x, vehicle.rect.y)
+                };
 
                 let speed = vehicle.current_velocity as i32;
                 max_velocity_achieved = max_velocity_achieved.max(speed);

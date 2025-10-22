@@ -220,6 +220,12 @@ impl Vehicle {
         }
     }
 
+    //TODO: May want to check when it's exited the intersection as
+    //after that it's safe and no longer need to check for potential collisions
+    fn check_intersection_exit(&mut self){
+
+    }
+
     /// Checks if the vehicle has reached its pre-calculated turning coordinate
     /// and applies the turn when its center passes the turn point.
     fn check_and_apply_turn(&mut self) {
@@ -414,5 +420,100 @@ impl Vehicle {
             _ => unreachable!(),
         };
         random_dir
+    }
+
+    pub fn get_potential_collision_vehicles(&self, all_vehicles: Vec<Vehicle>) -> Vec<Vehicle>{
+        // get a vec of all the vehicles it might collide with, those going right are at no rist, straight has some risk, left has most risk
+        match self.route(){
+            Route::Left => match self.direction(){
+                Direction::East=>all_vehicles.into_iter().filter(|vehicle|
+                    vehicle.rect != self.rect &&
+                    vehicle.route() != Route::Right &&
+                    vehicle.direction() != Direction::East
+                ).collect::<Vec<Vehicle>>(),
+                Direction::West=>all_vehicles.into_iter().filter(|vehicle|
+                    vehicle.rect != self.rect &&
+                    vehicle.route() != Route::Right &&
+                    vehicle.direction() != Direction::West
+                ).collect::<Vec<Vehicle>>(),
+                Direction::North=>all_vehicles.into_iter().filter(|vehicle|
+                    vehicle.rect != self.rect &&
+                    vehicle.route() != Route::Right &&
+                    vehicle.direction() != Direction::North
+                ).collect::<Vec<Vehicle>>(),
+                Direction::South=>all_vehicles.into_iter().filter(|vehicle|
+                    vehicle.rect != self.rect &&
+                    vehicle.route() != Route::Right &&
+                    vehicle.direction() != Direction::South
+                ).collect::<Vec<Vehicle>>(),
+            },
+            Route::Straight => match self.direction(){
+                Direction::East=> all_vehicles.into_iter().filter(|vehicle| vehicle.rect != self.rect && (
+                    vehicle.route() == Route::Left &&
+                    (vehicle.direction() == Direction::North || vehicle.direction() ==  Direction::West) ||
+                    vehicle.route() == Route::Straight &&
+                    (vehicle.direction() == Direction::North || vehicle.direction() == Direction::South)
+                )).collect::<Vec<Vehicle>>(),
+                Direction::West=>all_vehicles.into_iter().filter(|vehicle| vehicle.rect != self.rect && (
+                    vehicle.route() == Route::Left &&
+                    (vehicle.direction() == Direction::South || vehicle.direction() ==  Direction::East) ||
+                    vehicle.route() == Route::Straight &&
+                    (vehicle.direction() == Direction::North || vehicle.direction() == Direction::South)
+                )).collect::<Vec<Vehicle>>(),
+                Direction::North => all_vehicles.into_iter().filter(|vehicle| vehicle.rect != self.rect && (
+                    vehicle.route() == Route::Left &&
+                    (vehicle.direction() == Direction::West || vehicle.direction() ==  Direction::South) ||
+                    vehicle.route() == Route::Straight &&
+                    (vehicle.direction() == Direction::East || vehicle.direction() == Direction::West)
+                )).collect::<Vec<Vehicle>>(),
+                Direction::South=>all_vehicles.into_iter().filter(|vehicle| vehicle.rect != self.rect && (
+                    vehicle.route() == Route::Left &&
+                    (vehicle.direction() == Direction::East || vehicle.direction() ==  Direction::North) ||
+                    vehicle.route() == Route::Straight &&
+                    (vehicle.direction() == Direction::East || vehicle.direction() == Direction::West)
+                )).collect::<Vec<Vehicle>>(),
+            },
+            Route::Right => vec![],
+        }
+
+    }
+
+    pub fn will_collide(&self, other: &Vehicle, dt: Duration) -> bool {
+        // println!("checking {:?} against {:?}, are they the same? {}", self.rect, other.rect, self.rect == other.rect);
+        if self.rect == other.rect{
+            return false
+        }
+        for (x,y,t) in other.get_trajectory(other.current_velocity, dt) {
+            for (own_x, own_y, own_t) in self.get_trajectory(self.current_velocity, dt){
+                // this won't work as it is, need to have leeway for size of car and safe distance,
+                // currently only checks of overlap at exactly same time
+                // and only checks for cars going straight (doesn't take into account turning)
+                if own_x + self.rect.width() as i32 >= x && own_x <= x + other.rect.width() as i32 && own_y + self.rect.height() as i32 >= y && own_y <= y + other.rect.width() as i32  && own_t == t {
+                    return true
+                }
+            }
+        };
+        return false
+    }
+
+    // calculate where the car will be in future at a given speed, can decide how many steps to calculate
+    // currently returning x and y coords from rect and the time in future that this position will be, last bit may be unnecessary
+    pub fn get_trajectory(&self, velocity: VelocityTier, dt:Duration) -> Vec<(i32,i32,i32)>{
+        //can decide how many steps to calculate, or make it a parameter. possible can get all positions but then would break/ be infinite if car is ever not moving.
+        let frames = 3;
+
+        //currently not taking into account turning. Cars should assume everyone is going straight,
+        //and those turning should make sure it's safe to do so before turning.
+        let distance_per_frame = (velocity as i32 as f32 * 60.0 * dt.as_secs_f32()).round() as i32;
+        match self.direction(){
+            Direction::East => (1..frames).map(|frame| (self.rect.x + distance_per_frame*frame, self.rect.y, frame )).collect::<Vec<(i32,i32,i32)>>(),
+            Direction::West => (1..frames).map(|frame| (self.rect.x - distance_per_frame*frames, self.rect.y, frame)).collect::<Vec<(i32,i32,i32)>>(),
+            Direction::North => (1..frames).map(|frame| (self.rect.x, self.rect.y - distance_per_frame*frames, frame)).collect::<Vec<(i32,i32,i32)>>(),
+            Direction::South => (1..frames).map(|frame| (self.rect.x, self.rect.y + distance_per_frame*frames, frame)).collect::<Vec<(i32,i32,i32)>>(),
+        }
+    }
+
+    pub fn is_safe_to_move(&self, all_vehicles: Vec<Vehicle>, dt: Duration) -> bool {
+        !self.get_potential_collision_vehicles(all_vehicles).iter().any(|vehicle| self.will_collide(vehicle, dt))
     }
 }
