@@ -170,7 +170,7 @@ fn main() -> Result<(), String> {
                 vehicle.update(dt);
                 // TEMP: janky check to see if collision detection working, should likely not be cloning this much and do it with references instead.
                 if !vehicle.is_safe_to_move(all_vehicles.clone(), dt){
-                    println!("detected collision!")
+                    println!("detected collision! at {}, {}", vehicle.rect.x, vehicle.rect.y)
                 };
 
                 let speed = vehicle.current_velocity as i32;
