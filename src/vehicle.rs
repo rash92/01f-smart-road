@@ -1,10 +1,12 @@
 use crate::constants::*;
 use rand::Rng;
+use sdl2::rect::Point;
 use sdl2::rect::Rect;
 use sdl2::render::Canvas;
 use sdl2::render::Texture;
 use sdl2::video::Window;
 use std::time::{Duration, Instant};
+use uuid::Uuid;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Direction {
@@ -33,14 +35,15 @@ pub enum VelocityTier {
 
 #[derive(Clone)]
 pub struct Vehicle {
+    pub uuid: Uuid,
     pub rect: Rect,
     pub direction: Direction,
     pub current_velocity: VelocityTier,
-    route: Route,
+    pub route: Route,
     pub has_turned: bool,
     pub in_intersection: bool,
-
-    // Physics & Stats
+    pub turn_x: i32,
+    pub turn_y: i32,
     pub time_in_system: Duration,
     pub time_to_clear: Duration, // Time needed to clear the intersection at current speed
     pub distance_to_clear: f32,  // Distance remaining to clear the intersection
@@ -52,6 +55,8 @@ impl Vehicle {
         let off_screen: i32 = -(VEHICLE_MAX as i32);
         let lane = LANE_WIDTH as i32;
         let gap = ((LANE_WIDTH - VEHICLE_MIN) / 2) as i32; // space between lane and vehicle
+        let uuid = Uuid::new_v4();
+        let (turn_x, turn_y) = Vehicle::calculate_turn_point(direction, route);
 
         let (x, y, w, h) = match (direction, route) {
             // NORTHBOUND (Moves UP) - Uses East Half (X=450 to X=600)
@@ -129,12 +134,15 @@ impl Vehicle {
         let initial_velocity = VelocityTier::Slow;
 
         Vehicle {
+            uuid,
             rect: Rect::new(x, y, w, h),
             direction,
             current_velocity: initial_velocity,
             route,
             has_turned: false,
             in_intersection: false,
+            turn_x,
+            turn_y,
             time_in_system: Duration::ZERO,
             time_to_clear: Duration::ZERO,
             distance_to_clear: 0.0,
@@ -229,10 +237,60 @@ impl Vehicle {
     /// Checks if the vehicle has reached its pre-calculated turning coordinate
     /// and applies the turn when its center passes the turn point.
     fn check_and_apply_turn(&mut self) {
-        let lane = LANE_WIDTH as i32;
+        if self.check_turn() {
+            // Snap center to exact lane center
+            let (w, h) = (self.rect.width(), self.rect.height());
+            self.rect = Rect::new(self.turn_x - (w as i32) / 2, self.turn_y - (h as i32) / 2, w, h);
 
-        // Determine turn point based on **original direction** and route
-        let (turn_x, turn_y) = match (self.direction, self.route) {
+            // Apply the turn (updates direction and swaps width/height if needed)
+            self.apply_turn();
+        }
+    }
+
+    // TODO:Optional change to Use a Rotation Queue, dont swapping the dimentions, simply update the movement direction.
+    /// Performs the rotation and updates the direction and dimensions.
+    fn apply_turn(&mut self) {
+        self.direction = match (self.direction, self.route) {
+            (dir, Route::Straight) => dir, // No change
+
+            // Right turns
+            (Direction::North, Route::Right) => Direction::East,
+            (Direction::East, Route::Right) => Direction::South,
+            (Direction::South, Route::Right) => Direction::West,
+            (Direction::West, Route::Right) => Direction::North,
+
+            // Left turns
+            (Direction::North, Route::Left) => Direction::West,
+            (Direction::West, Route::Left) => Direction::South,
+            (Direction::South, Route::Left) => Direction::East,
+            (Direction::East, Route::Left) => Direction::North,
+        };
+
+        // Swap width/height if we flipped between vertical <-> horizontal
+        let (w, h) = (self.rect.width(), self.rect.height());
+        if (w > h && matches!(self.direction, Direction::North | Direction::South))
+            || (h > w && matches!(self.direction, Direction::East | Direction::West))
+        {
+            let center = self.rect.center();
+            self.rect = Rect::new(center.x - (h as i32) / 2, center.y - (w as i32) / 2, h, w);
+        }
+        self.has_turned = true;
+    }
+
+    fn check_turn(&self) -> bool{
+
+        // Define small rectangle around turn point (10x10 region)
+        let turn_region = Rect::new(self.turn_x - 5, self.turn_y - 5, 10, 10);
+
+        // Check if car's center is in turn region
+        let center = self.rect.center();
+
+        turn_region.contains_point(center)
+    }
+
+    fn calculate_turn_point(direction: Direction, route: Route) -> (i32, i32){
+        let lane = LANE_WIDTH as i32;
+        match (direction, route) {
             // NORTHBOUND
             (Direction::North, Route::Left) => {
                 (CENTER_X + CENTER_LANE_OFFSET, CENTER_Y - CENTER_LANE_OFFSET)
@@ -284,50 +342,6 @@ impl Vehicle {
                 CENTER_X - lane - CENTER_LANE_OFFSET,
                 CENTER_Y - lane - CENTER_LANE_OFFSET,
             ), // Straight lane center (325,325)
-        };
-
-        // Define small rectangle around turn point (10x10 region)
-        let turn_region = Rect::new(turn_x - 5, turn_y - 5, 10, 10);
-
-        // Check if car's center is in turn region
-        let center = self.rect.center();
-        if turn_region.contains_point(center) {
-            // Snap center to exact lane center
-            let (w, h) = (self.rect.width(), self.rect.height());
-            self.rect = Rect::new(turn_x - (w as i32) / 2, turn_y - (h as i32) / 2, w, h);
-
-            // Apply the turn (updates direction and swaps width/height if needed)
-            self.apply_turn();
-            self.has_turned = true;
-        }
-    }
-
-    // TODO:Optional change to Use a Rotation Queue, dont swapping the dimentions, simply update the movement direction.
-    /// Performs the rotation and updates the direction and dimensions.
-    fn apply_turn(&mut self) {
-        self.direction = match (self.direction, self.route) {
-            (dir, Route::Straight) => dir, // No change
-
-            // Right turns
-            (Direction::North, Route::Right) => Direction::East,
-            (Direction::East, Route::Right) => Direction::South,
-            (Direction::South, Route::Right) => Direction::West,
-            (Direction::West, Route::Right) => Direction::North,
-
-            // Left turns
-            (Direction::North, Route::Left) => Direction::West,
-            (Direction::West, Route::Left) => Direction::South,
-            (Direction::South, Route::Left) => Direction::East,
-            (Direction::East, Route::Left) => Direction::North,
-        };
-
-        // Swap width/height if we flipped between vertical <-> horizontal
-        let (w, h) = (self.rect.width(), self.rect.height());
-        if (w > h && matches!(self.direction, Direction::North | Direction::South))
-            || (h > w && matches!(self.direction, Direction::East | Direction::West))
-        {
-            let center = self.rect.center();
-            self.rect = Rect::new(center.x - (h as i32) / 2, center.y - (w as i32) / 2, h, w);
         }
     }
 
@@ -427,46 +441,46 @@ impl Vehicle {
         match self.route(){
             Route::Left => match self.direction(){
                 Direction::East=>all_vehicles.into_iter().filter(|vehicle|
-                    vehicle.rect != self.rect &&
+                    vehicle.uuid != self.uuid &&
                     vehicle.route() != Route::Right &&
                     vehicle.direction() != Direction::East
                 ).collect::<Vec<Vehicle>>(),
                 Direction::West=>all_vehicles.into_iter().filter(|vehicle|
-                    vehicle.rect != self.rect &&
+                    vehicle.uuid != self.uuid &&
                     vehicle.route() != Route::Right &&
                     vehicle.direction() != Direction::West
                 ).collect::<Vec<Vehicle>>(),
                 Direction::North=>all_vehicles.into_iter().filter(|vehicle|
-                    vehicle.rect != self.rect &&
+                    vehicle.uuid != self.uuid &&
                     vehicle.route() != Route::Right &&
                     vehicle.direction() != Direction::North
                 ).collect::<Vec<Vehicle>>(),
                 Direction::South=>all_vehicles.into_iter().filter(|vehicle|
-                    vehicle.rect != self.rect &&
+                    vehicle.uuid != self.uuid &&
                     vehicle.route() != Route::Right &&
                     vehicle.direction() != Direction::South
                 ).collect::<Vec<Vehicle>>(),
             },
             Route::Straight => match self.direction(){
-                Direction::East=> all_vehicles.into_iter().filter(|vehicle| vehicle.rect != self.rect && (
+                Direction::East=> all_vehicles.into_iter().filter(|vehicle| vehicle.uuid != self.uuid && (
                     vehicle.route() == Route::Left &&
                     (vehicle.direction() == Direction::North || vehicle.direction() ==  Direction::West) ||
                     vehicle.route() == Route::Straight &&
                     (vehicle.direction() == Direction::North || vehicle.direction() == Direction::South)
                 )).collect::<Vec<Vehicle>>(),
-                Direction::West=>all_vehicles.into_iter().filter(|vehicle| vehicle.rect != self.rect && (
+                Direction::West=>all_vehicles.into_iter().filter(|vehicle| vehicle.uuid != self.uuid && (
                     vehicle.route() == Route::Left &&
                     (vehicle.direction() == Direction::South || vehicle.direction() ==  Direction::East) ||
                     vehicle.route() == Route::Straight &&
                     (vehicle.direction() == Direction::North || vehicle.direction() == Direction::South)
                 )).collect::<Vec<Vehicle>>(),
-                Direction::North => all_vehicles.into_iter().filter(|vehicle| vehicle.rect != self.rect && (
+                Direction::North => all_vehicles.into_iter().filter(|vehicle| vehicle.uuid != self.uuid && (
                     vehicle.route() == Route::Left &&
                     (vehicle.direction() == Direction::West || vehicle.direction() ==  Direction::South) ||
                     vehicle.route() == Route::Straight &&
                     (vehicle.direction() == Direction::East || vehicle.direction() == Direction::West)
                 )).collect::<Vec<Vehicle>>(),
-                Direction::South=>all_vehicles.into_iter().filter(|vehicle| vehicle.rect != self.rect && (
+                Direction::South=>all_vehicles.into_iter().filter(|vehicle| vehicle.uuid != self.uuid && (
                     vehicle.route() == Route::Left &&
                     (vehicle.direction() == Direction::East || vehicle.direction() ==  Direction::North) ||
                     vehicle.route() == Route::Straight &&
@@ -479,8 +493,8 @@ impl Vehicle {
     }
 
     pub fn will_collide(&self, other: &Vehicle, dt: Duration) -> bool {
-        // println!("checking {:?} against {:?}, are they the same? {}", self.rect, other.rect, self.rect == other.rect);
-        if self.rect == other.rect{
+
+        if self.uuid == other.uuid{
             return false
         }
         for (x,y,t) in other.get_trajectory(other.current_velocity, dt) {
@@ -489,6 +503,8 @@ impl Vehicle {
                 // currently only checks of overlap at exactly same time
                 // and only checks for cars going straight (doesn't take into account turning)
                 if own_x + self.rect.width() as i32 >= x && own_x <= x + other.rect.width() as i32 && own_y + self.rect.height() as i32 >= y && own_y <= y + other.rect.width() as i32  && own_t == t {
+                    println!("detected potential collision, in {} timesteps for vehicles {} (me) and {} (other) at position {},{}", t, self.uuid, other.uuid, x,y );
+                    println!("trajectories are: {:?} and {:?}", self.get_trajectory(self.current_velocity, dt), other.get_trajectory(other.current_velocity, dt));
                     return true
                 }
             }
