@@ -191,10 +191,10 @@ fn main() -> Result<(), String> {
 
                 vehicle.update(dt);
                 // TEMP: janky check to see if collision detection working, should likely not be cloning this much and do it with references instead.
-                if !vehicle.is_safe_to_move(all_vehicles.clone(), dt){
-                    // println!("detected collision! at {}, {} for vehicle with id: {}", vehicle.rect.x, vehicle.rect.y, vehicle.uuid)
+                if !vehicle.is_safe_to_move(all_vehicles.clone(), dt, 4){
+                    vehicle.current_velocity = VelocityTier::Slow as i32;
                 };
-
+                // println!("{:?}",vehicle.get_trajectory(vehicle.current_velocity, dt));
                 let speed = vehicle.current_velocity as i32;
                 max_velocity_achieved = max_velocity_achieved.max(speed);
                 min_velocity_achieved = min_velocity_achieved.min(speed);
