@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 use constants::*;
 use stats::{display_statistics, display_stats_overlay};
 use vehicle::{Direction, Route, Vehicle, VelocityTier};
-use smart_intersection::*;
+use smart_intersection::SmartIntersectionManager;
 
 // TODO: Collision Avoidance(smart_intersection.rs), Animation impliment
 fn main() -> Result<(), String> {
@@ -52,6 +52,7 @@ fn main() -> Result<(), String> {
     let texture_road = texture_creator.load_texture("assets/background.png")?;
 
     let mut vehicles = Vec::new();
+    let mut sim = SmartIntersectionManager::new();
 
     // Stats and Control variables
     let mut max_velocity_achieved = 0;
@@ -111,10 +112,8 @@ fn main() -> Result<(), String> {
                     // If a valid direction key was pressed, try to spawn a vehicle (only when not paused)
                     if !paused {
                         if let Some(dir) = direction {
-                            // Step 2: choose route/lane
                             let route = Vehicle::gen_random_route(&mut rng);
 
-                            // Step 3: check if spawn is safe in this lane
                             if Vehicle::can_spawn(
                                 &vehicles,
                                 dir,
@@ -122,28 +121,34 @@ fn main() -> Result<(), String> {
                                 current_instant,
                                 last_spawn.get(&(dir, route)).copied(),
                             ) {
-                                // Step 4: create and insert vehicle
-                                let vehicle = Vehicle::new(dir, route);
-                                vehicles.push(vehicle);
-                                last_spawn.insert((dir, route), current_instant);
+                                // --- NEW SIM LOGIC ---
+                                // 1. Create a "ghost" car to test with
+                                let ghost = Vehicle::new(dir, route, VelocityTier::Fast as i32);
+
+                                // 2. Ask the SIM for a safe cruising speed
+                                if let Some(safe_speed) = sim.find_safe_spawn_speed(&ghost, &vehicles) {
+                                    // 3. Spawn the *real* vehicle with that safe speed
+                                    let vehicle = Vehicle::new(dir, route, safe_speed);
+                                    vehicles.push(vehicle);
+                                    last_spawn.insert((dir, route), current_instant);
+                                }
+                                // else: No safe speed found, so we don't spawn a car.
                             }
                         }
                     }
-                }
+                },
                 _ => {}
             }
         }
 
-        // Auto-Spawn Logic (using 'R' key) - only when not paused
+        // --- AUTO-SPAWN LOGIC (MODIFIED) ---
         if !paused
             && auto_spawn
             && current_instant.duration_since(last_auto_spawn) > Duration::from_millis(500)
         {
-            // 1. Pick random direction
             let dir = Vehicle::gen_random_direction(&mut rng);
             let route = Vehicle::gen_random_route(&mut rng);
 
-            // 2. Check if it's safe to spawn in this lane/route
             if Vehicle::can_spawn(
                 &vehicles,
                 dir,
@@ -151,22 +156,39 @@ fn main() -> Result<(), String> {
                 current_instant,
                 last_spawn.get(&(dir, route)).copied(),
             ) {
-                let vehicle = Vehicle::new(dir, route);
-                vehicles.push(vehicle);
-                last_spawn.insert((dir, route), current_instant);
-                last_auto_spawn = current_instant; // update timer
+                // --- NEW SIM LOGIC ---
+                let ghost = Vehicle::new(dir, route, VelocityTier::Fast as i32);
+                if let Some(safe_speed) = sim.find_safe_spawn_speed(&ghost, &vehicles) {
+                    let vehicle = Vehicle::new(dir, route, safe_speed);
+                    vehicles.push(vehicle);
+                    last_spawn.insert((dir, route), current_instant);
+                    last_auto_spawn = current_instant;
+                }
+                // else: No safe speed, don't spawn, but *do* update timer
+                // to prevent a rapid-fire spawn check loop.
+                last_auto_spawn = current_instant;
             }
-            // else do NOT update last_auto_spawn, wait until next interval
         }
 
-        // logic update
+
+        // --- LOGIC UPDATE (SIMPLIFIED) ---
         if !paused {
-            // STEP 1: Apply physics movement and update stats
-            // NOTE: Without the SIM manager, vehicles move at their default speed (FAST)
-            // TEMP: cloned for temporary collision detection checks
+
+            // 1. Determine target speeds (ONLY for same-lane safety)
+            let mut target_speeds: Vec<(u32, i32)> = Vec::new();
+            for vehicle in &vehicles {
+                // This function now ONLY handles tailgating.
+                let target_speed = sim.update_vehicle_speed(vehicle, &vehicles);
+                target_speeds.push((vehicle.id, target_speed));
+            }
+
             let all_vehicles = vehicles.clone();
+            // 2. Apply target speeds and update physics
             for vehicle in vehicles.iter_mut() {
-                // Vehicle movement is now based on its current velocity and time delta (dt)
+                if let Some((_, speed)) = target_speeds.iter().find(|(id, _)| *id == vehicle.id) {
+                    vehicle.current_velocity = *speed;
+                }
+
                 vehicle.update(dt);
                 // TEMP: janky check to see if collision detection working, should likely not be cloning this much and do it with references instead.
                 if !vehicle.is_safe_to_move(all_vehicles.clone(), dt){
