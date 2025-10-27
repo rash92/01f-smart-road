@@ -42,44 +42,46 @@ impl SmartIntersectionManager {
 
     /// This is the NEW "brain" function.
     /// It's called ONCE at spawn to find a safe "cruising speed".
-    pub fn find_safe_spawn_speed(
-        &self,
-        new_vehicle: &Vehicle, // A "ghost" vehicle to test paths
-        all_vehicles: &[Vehicle],
-    ) -> Option<i32> {
+    // pub fn find_safe_spawn_speed(
+    //     &self,
+    //     new_vehicle: &Vehicle, // A "ghost" vehicle to test paths
+    //     all_vehicles: &[Vehicle],
+    // ) -> Option<i32> {
 
-        // Define the speeds to test, from fastest to slowest
-        let speeds_to_test = [
-            VelocityTier::Fast as i32,
-            VelocityTier::Medium as i32,
-            VelocityTier::Slow as i32,
-        ];
+    //     // Define the speeds to test, from fastest to slowest
+    //     let speeds_to_test = [
+    //         VelocityTier::Fast as i32,
+    //         VelocityTier::Medium as i32,
+    //         VelocityTier::Slow as i32,
+    //     ];
 
-        for speed in speeds_to_test.iter() {
-            let mut ghost = new_vehicle.clone();
-            ghost.current_velocity = *speed; // Set test speed
+    //     for speed in speeds_to_test.iter() {
+    //         let mut ghost = new_vehicle.clone();
+    //         ghost.current_velocity = *speed; // Set test speed
 
-            let predicted_path = self.predict_path_in_collision_zone(&ghost, ghost.current_velocity);
-            let mut collision_found = false;
+    //         let predicted_path = self.predict_path_in_collision_zone(&ghost, ghost.current_velocity);
+    //         let mut collision_found = false;
 
-            for other in all_vehicles.iter() {
-                // Get the *other* car's reserved path (based on its cruising_speed)
-                let other_path = self.predict_path_in_collision_zone(other, other.cruising_speed);
+    //         for other in all_vehicles.iter() {
+    //             // Get the *other* car's reserved path (based on its cruising_speed)
+    //             let other_path = self.predict_path_in_collision_zone(other, other.cruising_speed);
 
-                if self.paths_collide_in_time(&predicted_path, &other_path) {
-                    collision_found = true;
-                    break; // This speed is unsafe, try the next slowest
-                }
-            }
+    //             if self.paths_collide_in_time(&predicted_path, &other_path) {
+    //                 collision_found = true;
+    //                 break; // This speed is unsafe, try the next slowest
+    //             }
+    //         }
 
-            if !collision_found {
-                return Some(*speed); // Found a safe speed!
-            }
-        }
+    //         if !collision_found {
+    //             return Some(*speed); // Found a safe speed!
+    //         }
+    //     }
 
-        // No speed was safe
-        None
-    }
+    //     // No speed was safe
+    //     None
+    // }
+
+    // basic letter of the audit spawn speed
 
     /// This function is now ONLY for same-lane following (Rule 'e').
     /// It returns the speed the vehicle should be at *this frame*.

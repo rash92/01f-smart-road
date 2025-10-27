@@ -72,7 +72,6 @@ fn main() -> Result<(), String> {
     // Track the last spawn time (using Instant now), store each instant inside their key(dir, route)
     let mut last_spawn: HashMap<(Direction, Route), Instant> = HashMap::new();
     let mut last_instant = Instant::now();
-    let mut fps_smoothed: f32 = 60.0;
     let mut last_auto_spawn = Instant::now();
 
     let mut last_text_update = Instant::now();
@@ -121,18 +120,16 @@ fn main() -> Result<(), String> {
                                 current_instant,
                                 last_spawn.get(&(dir, route)).copied(),
                             ) {
-                                // --- NEW SIM LOGIC ---
-                                // 1. Create a "ghost" car to test with
-                                let ghost = Vehicle::new(dir, route, VelocityTier::Fast as i32);
+                                // --- Basic letter of audit speed choice---
 
-                                // 2. Ask the SIM for a safe cruising speed
-                                if let Some(safe_speed) = sim.find_safe_spawn_speed(&ghost, &vehicles) {
-                                    // 3. Spawn the *real* vehicle with that safe speed
-                                    let vehicle = Vehicle::new(dir, route, safe_speed);
-                                    vehicles.push(vehicle);
-                                    last_spawn.insert((dir, route), current_instant);
-                                }
-                                // else: No safe speed found, so we don't spawn a car.
+                                let safe_speed = match route {
+                                    Route::Left => 500,
+                                    _ => 500
+                                };
+                                let vehicle = Vehicle::new(dir, route, safe_speed);
+                                vehicles.push(vehicle);
+                                last_spawn.insert((dir, route), current_instant);
+
                             }
                         }
                     }
@@ -156,17 +153,16 @@ fn main() -> Result<(), String> {
                 current_instant,
                 last_spawn.get(&(dir, route)).copied(),
             ) {
-                // --- NEW SIM LOGIC ---
-                let ghost = Vehicle::new(dir, route, VelocityTier::Fast as i32);
-                if let Some(safe_speed) = sim.find_safe_spawn_speed(&ghost, &vehicles) {
+                // --- basic letter of audit speed choice ---
+                    let safe_speed = match route{
+                        Route::Left => 500,
+                        _ => 500
+                    };
                     let vehicle = Vehicle::new(dir, route, safe_speed);
                     vehicles.push(vehicle);
                     last_spawn.insert((dir, route), current_instant);
                     last_auto_spawn = current_instant;
-                }
-                // else: No safe speed, don't spawn, but *do* update timer
-                // to prevent a rapid-fire spawn check loop.
-                last_auto_spawn = current_instant;
+
             }
         }
 
@@ -189,11 +185,11 @@ fn main() -> Result<(), String> {
                     vehicle.current_velocity = *speed;
                 }
 
-                vehicle.update(dt);
                 // TEMP: janky check to see if collision detection working, should likely not be cloning this much and do it with references instead.
-                if !vehicle.is_safe_to_move(all_vehicles.clone(), dt, 4){
-                    vehicle.current_velocity = VelocityTier::Slow as i32;
-                };
+                // if !vehicle.is_safe_to_move(all_vehicles.clone(), dt, 120){
+                //     continue;
+                // };
+                vehicle.update(all_vehicles.clone(), dt);
                 // println!("{:?}",vehicle.get_trajectory(vehicle.current_velocity, dt));
                 let speed = vehicle.current_velocity as i32;
                 max_velocity_achieved = max_velocity_achieved.max(speed);
@@ -223,8 +219,7 @@ fn main() -> Result<(), String> {
 
         // Drawing
         // Update FPS estimate
-        let inst_fps = 1.0 / dt.as_secs_f32();
-        fps_smoothed = fps_smoothed * 0.92 + inst_fps * 0.08;
+        let fps_smoothed = 1.0 / dt.as_secs_f32();
 
         canvas.set_draw_color(Color::RGB(0, 0, 0));
         canvas.clear();

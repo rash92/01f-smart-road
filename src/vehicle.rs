@@ -154,7 +154,7 @@ impl Vehicle {
     }
 
     /// Primary movement and logic update per frame.
-    pub fn update(&mut self, dt: Duration) {
+    pub fn update(&mut self, all_vehicles: Vec<Vehicle>, dt: Duration) {
         // 1. Update time in system
         self.time_in_system += dt;
 
@@ -173,13 +173,15 @@ impl Vehicle {
         if !self.has_turned {
             self.check_and_apply_turn();
         }
+        if self.is_safe_to_move(all_vehicles, dt, 60){
 
-        // 5. Apply movement
-        match self.direction {
-            Direction::North => self.y -= distance_moved,
-            Direction::South => self.y += distance_moved,
-            Direction::East => self.x += distance_moved,
-            Direction::West => self.x -= distance_moved,
+            // 5. Apply movement
+            match self.direction {
+                Direction::North => self.y -= distance_moved,
+                Direction::South => self.y += distance_moved,
+                Direction::East => self.x += distance_moved,
+                Direction::West => self.x -= distance_moved,
+            }
         }
     }
 
@@ -449,22 +451,23 @@ impl Vehicle {
         match self.route(){
             Route::Right => vec![],
             Route::Left => all_vehicles.into_iter().filter(|vehicle|
-                vehicle.id != self.id &&
-                vehicle.start_direction != self.start_direction &&
-                vehicle.route != Route::Right
+                vehicle.id != self.id
+                // vehicle.start_direction != self.start_direction &&
+                // vehicle.route != Route::Right
             ).collect::<Vec<Vehicle>>(),
             Route::Straight => all_vehicles.into_iter().filter(|vehicle|
-                !(vehicle.start_direction == self.start_direction ||
-                vehicle.end_direction == self.start_direction ||
-                vehicle.route == Route::Straight &&
-                vehicle.start_direction == self.start_direction.opposite())
+                // !(vehicle.start_direction == self.start_direction ||
+                // !(vehicle.end_direction == self.start_direction ||
+                // vehicle.route == Route::Straight &&
+                // vehicle.start_direction == self.start_direction.opposite())
+                vehicle.id != self.id
             ).collect::<Vec<Vehicle>>(),
         }
     }
 
     pub fn will_collide(&self, other: &Vehicle, time_per_frame: Duration, frames: u32) -> bool {
 
-        if self.id == other.id{
+        if self.id == other.id || self.time_in_system > other.time_in_system{
             return false
         }
 
@@ -472,10 +475,9 @@ impl Vehicle {
             for (own_x, own_y, own_t) in self.get_trajectory(self.current_velocity, time_per_frame, 4){
                 // changed >= to > etc. as cars in adjacent lanes were considered colliding because they overlapped by 1 pixel.
                 if own_x + self.w as i32 > x && own_x < x + other.w as i32 && own_y + self.h as i32 > y && own_y < y + other.h as i32  && own_t == t {
-                    println!("detected potential collision, in {} timesteps for vehicles {} (me) going {:?} and {}(other) going {:?} at position {},{}.", t, self.id, self.direction, other.id, other.direction, x,y);
-                    println!("Trajectories are: {:?} and {:?}", self.get_trajectory(self.current_velocity, time_per_frame, 4), other.get_trajectory(self.current_velocity, time_per_frame, 4));
-                    println!("i will be at {}-{} in x, {}-{} in y", own_x, own_x + self.w as i32, own_y, own_y+self.h as i32);
-                    println!("other will be at {}-{} in x, {}-{} in y", x, x + other.w as i32, y, y+other.h as i32);
+                    if t < 2{
+                        println!("got close! {} and {} in {} frames", self.id, other.id, t);
+                    }
                     return true
                 }
             }
@@ -487,7 +489,7 @@ impl Vehicle {
     // currently returning x and y coords from rect and the time in future that this position will be, last bit may be unnecessary
     pub fn get_trajectory(&self, velocity: i32, time_per_frame:Duration, frames: u32) -> Vec<(i32,i32,i32)>{
         //can decide how many steps to calculate, or make it a parameter. possible can get all positions but then would break/ be infinite if car is ever not moving.
-        (1..=frames).map(|frame| {
+        (0..=frames).map(|frame| {
             let (x,y) = self.calculate_new_position(velocity as f32, frame*time_per_frame);
             (x,y, frame as i32)
         }).collect::<Vec<(i32,i32,i32)>>()
