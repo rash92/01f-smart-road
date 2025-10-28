@@ -154,26 +154,31 @@ impl Vehicle {
     }
 
     /// Primary movement and logic update per frame.
-    pub fn update(&mut self, all_vehicles: Vec<Vehicle>, dt: Duration) {
+    pub fn update(&mut self, all_vehicles: &[Vehicle], dt: Duration) {
         // 1. Update time in system
         self.time_in_system += dt;
 
         // 2. Calculate movement distance (pixels = speed * time)
         // Cast VelocityTier (i32) to f32 for multiplication
-        let speed_px_per_sec = self.current_velocity as i32 as f32;
-        let distance_moved = (speed_px_per_sec * dt.as_secs_f32()).round() as i32;
+        let speed_px_per_sec = self.current_velocity as f32;
+        let distance_moved_f32 = speed_px_per_sec * dt.as_secs_f32();
+        let distance_moved = distance_moved_f32.round() as i32;
         // let distance_moved = distance_moved.round() as i32; // Round to nearest pixel for SDL
 
-        // 3. Detect intersection entry (must run BEFORE movement and turning)
+        // 3. Detect intersection  entry/exit(must run BEFORE movement and turning)
         if !self.in_intersection {
             self.check_intersection_entry();
+        } else {
+            self.check_intersection_exit(); // reset flag
         }
 
         // 4. Check for and apply turn logic
         if !self.has_turned {
             self.check_and_apply_turn();
         }
-        if self.is_safe_to_move(all_vehicles, dt, 60) {
+
+        // 5. Safety check and movement (reduce frames checked)
+        if self.is_safe_to_move(all_vehicles, dt, 20) {
             // 5. Apply movement
             match self.direction {
                 Direction::North => self.y -= distance_moved,
@@ -195,6 +200,27 @@ impl Vehicle {
 
         if entry_detected {
             self.in_intersection = true;
+        }
+    }
+
+    fn check_intersection_exit(&mut self) {
+        if !self.in_intersection {
+            return;
+        }
+
+        let exit_detected = match self.direction {
+            Direction::North => self.y + self.h as i32 <= ROAD_START_Y, // Back edge clears
+            Direction::South => self.y >= ROAD_END_Y,                   // Front edge clears
+            Direction::East => self.x >= ROAD_END_X,                    // Front edge clears
+            Direction::West => self.x + self.w as i32 <= ROAD_START_X,  // Back edge clears
+        };
+
+        if exit_detected {
+            self.in_intersection = false;
+            println!(
+                "Vehicle {} ({:?}) exited intersection at ({},{})",
+                self.id, self.direction, self.x, self.y
+            );
         }
     }
 
@@ -441,37 +467,262 @@ impl Vehicle {
         random_dir
     }
 
-    pub fn get_potential_collision_vehicles(&self, all_vehicles: Vec<Vehicle>) -> Vec<Vehicle> {
-        // get a vec of all the vehicles it might collide with based on direction and route
-        match self.route() {
+    pub fn get_potential_collision_vehicles<'a>(
+        &self,
+        all_vehicles: &'a [Vehicle],
+    ) -> Vec<&'a Vehicle> {
+        match self.route {
+            // Right turns never collide - they take the outermost path
             Route::Right => vec![],
+
+            // Left turns can collide with:
+            // 1. Other left turns (all meet in center)
+            // 2. Straight from perpendicular directions
             Route::Left => all_vehicles
-                .into_iter()
-                .filter(
-                    |vehicle| vehicle.id != self.id, // vehicle.start_direction != self.start_direction &&
-                                                     // vehicle.route != Route::Right
-                )
-                .collect::<Vec<Vehicle>>(),
+                .iter()
+                .filter(|v| {
+                    if v.id == self.id {
+                        return false;
+                    }
+
+                    // Don't collide with vehicles from same direction (different lanes)
+                    if v.start_direction == self.start_direction {
+                        return false;
+                    }
+
+                    // For left turns, check specific conflicting directions
+                    match v.route {
+                        Route::Left => true, // Left turns from different directions can collide in center
+                        Route::Straight => {
+                            // **FIXED**: Check if the OTHER vehicle's direction conflicts with our left turn
+                            match self.start_direction {
+                                Direction::North => {
+                                    // North left turn crosses East and South straight traffic
+                                    matches!(v.start_direction, Direction::East | Direction::South)
+                                }
+                                Direction::South => {
+                                    // South left turn crosses West and North straight traffic
+                                    matches!(v.start_direction, Direction::West | Direction::North)
+                                }
+                                Direction::East => {
+                                    // East left turn crosses South and West straight traffic
+                                    matches!(v.start_direction, Direction::South | Direction::West)
+                                }
+                                Direction::West => {
+                                    // West left turn crosses North and East straight traffic
+                                    matches!(v.start_direction, Direction::North | Direction::East)
+                                }
+                            }
+                        }
+                        Route::Right => false, // Right turns don't conflict with left turns
+                    }
+                })
+                .collect(),
+
+            // Straight can collide with:
+            // 1. Other straight from perpendicular directions
+            // 2. Left turns from perpendicular directions
             Route::Straight => all_vehicles
-                .into_iter()
-                .filter(|vehicle|
-                // !(vehicle.start_direction == self.start_direction ||
-                // !(vehicle.end_direction == self.start_direction ||
-                // vehicle.route == Route::Straight &&
-                // vehicle.start_direction == self.start_direction.opposite())
-                vehicle.id != self.id)
-                .collect::<Vec<Vehicle>>(),
+                .iter()
+                .filter(|v| {
+                    if v.id == self.id {
+                        return false;
+                    }
+
+                    // Don't collide with cars from same direction (parallel lanes)
+                    if v.start_direction == self.start_direction {
+                        return false;
+                    }
+
+                    // Don't collide with cars going opposite direction (other side of road)
+                    if v.start_direction == self.start_direction.opposite() {
+                        return false;
+                    }
+
+                    match v.route {
+                        Route::Straight => true, // Straight from perpendicular direction can collide
+                        Route::Left => true, // Left turn from perpendicular direction can collide
+                        Route::Right => false, // Right turns use outer path, no collision
+                    }
+                })
+                .collect(),
         }
     }
 
+    /// Get intersection quadrant bounds
+    /* pub fn get_quadrant_bounds(quadrant: &str) -> (i32, i32, i32, i32) {
+        let center_x = CENTER_X;
+        let center_y = CENTER_Y;
+
+        match quadrant {
+            "NW" => (
+                ROAD_START_X, // left
+                ROAD_START_Y, // top
+                center_x,     // right (center)
+                center_y,     // bottom (center)
+            ),
+            "NE" => (
+                center_x,     // left (center)
+                ROAD_START_Y, // top
+                ROAD_END_X,   // right
+                center_y,     // bottom (center)
+            ),
+            "SW" => (
+                ROAD_START_X, // left
+                center_y,     // top (center)
+                center_x,     // right (center)
+                ROAD_END_Y,   // bottom
+            ),
+            "SE" => (
+                center_x,   // left (center)
+                center_y,   // top (center)
+                ROAD_END_X, // right
+                ROAD_END_Y, // bottom
+            ),
+            _ => (0, 0, 0, 0), // Invalid quadrant
+        }
+    } */
+
+    /// Check if vehicle is in a specific quadrant
+    /*  pub fn is_in_quadrant(&self, quadrant: &str) -> bool {
+        let (left, top, right, bottom) = Self::get_quadrant_bounds(quadrant);
+        let rect = self.get_rect();
+
+        // Check if any part of vehicle overlaps with the quadrant
+        rect.x() < right
+            && rect.x() + rect.width() as i32 > left
+            && rect.y() < bottom
+            && rect.y() + rect.height() as i32 > top
+    } */
+
+    /// Get which quadrants this vehicle will occupy based on direction and route
+    /*  pub fn get_target_quadrants(&self) -> Vec<&'static str> {
+        match (self.start_direction, self.route) {
+            // Straight routes only use specific quadrants
+            (Direction::North, Route::Straight) => vec!["SE"], // North straight only uses SE
+            (Direction::South, Route::Straight) => vec!["NW"], // South straight only uses NW
+            (Direction::East, Route::Straight) => vec!["SW"],  // East straight only uses SW
+            (Direction::West, Route::Straight) => vec!["NE"],  // West straight only uses NE
+
+            // Left and right turns return empty vector (fall back to trajectory-based collision detection)
+            _ => vec![], // All other routes (Left, Right) don't use quadrant system
+        }
+    } */
+
+    /// Check if vehicle is in any of its target quadrants
+    /*  pub fn is_in_any_target_quadrant(&self) -> bool {
+        self.get_target_quadrants()
+            .iter()
+            .any(|&quadrant| self.is_in_quadrant(quadrant))
+    } */
+
+    // Check if two vehicles have overlapping quadrant usage
+    /*    pub fn has_quadrant_conflict(&self, other: &Vehicle) -> bool {
+           let my_quadrants = self.get_target_quadrants();
+           let other_quadrants = other.get_target_quadrants();
+
+           // Debug print to see what's happening
+           if my_quadrants.len() > 0 && other_quadrants.len() > 0 {
+               println!(
+                   "Vehicle {} ({:?}) quadrants: {:?}",
+                   self.id, self.start_direction, my_quadrants
+               );
+               println!(
+                   "Vehicle {} ({:?}) quadrants: {:?}",
+                   other.id, other.start_direction, other_quadrants
+               );
+           }
+
+           // Check if any quadrants overlap
+           let has_conflict = my_quadrants.iter().any(|&my_quad| {
+               other_quadrants
+                   .iter()
+                   .any(|&other_quad| my_quad == other_quad)
+           });
+
+           if has_conflict {
+               println!(
+                   "QUADRANT CONFLICT: Vehicle {} and {} both target same quadrant",
+                   self.id, other.id
+               );
+           }
+
+           has_conflict
+       }
+    */
+
     pub fn will_collide(&self, other: &Vehicle, time_per_frame: Duration, frames: u32) -> bool {
         if self.id == other.id || self.time_in_system > other.time_in_system {
+            // TODO not use this correct
             return false;
+        }
+
+        /* // **QUADRANT-BASED PRIORITY LOGIC**
+        if self.route == Route::Straight && other.route == Route::Straight {
+            // Check if vehicles have quadrant conflicts
+            if !self.has_quadrant_conflict(other) {
+                return false; // No shared quadrants = no collision possible
+            }
+
+            let my_quadrants = self.get_target_quadrants();
+            let other_in_my_quadrant = my_quadrants
+                .iter()
+                .any(|&quadrant| other.is_in_quadrant(quadrant));
+
+            let i_am_in_my_quadrant = self.is_in_any_target_quadrant();
+
+            // Priority logic: vehicle already in the quadrant has priority
+            if other_in_my_quadrant && !i_am_in_my_quadrant {
+                println!(
+                    "Vehicle {} waiting for vehicle {} (already in quadrant)",
+                    self.id, other.id
+                );
+                return true; // Wait for vehicle already in my target quadrant
+            }
+            if i_am_in_my_quadrant && !other_in_my_quadrant {
+                println!(
+                    "Vehicle {} has priority over vehicle {} (I'm in quadrant)",
+                    self.id, other.id
+                );
+                return false; // I'm already in my quadrant, I have priority
+            }
+
+            // Both approaching or both in quadrant - use time priority correctly
+            if other.time_in_system < self.time_in_system {
+                println!(
+                    "Vehicle {} waiting for vehicle {} (arrived first)",
+                    self.id, other.id
+                );
+                return true; // Other vehicle arrived first, I should wait
+            }
+
+            println!("Vehicle {} proceeding (I arrived first)", self.id);
+            return false;
+        } */
+
+        // **NEW**: For left turns, use "first come, first serve" priority
+        if self.route == Route::Left && other.route == Route::Left {
+            let time_diff =
+                self.time_in_system.as_millis() as i64 - other.time_in_system.as_millis() as i64;
+
+            // If significant time difference (>100ms), defer to older vehicle
+            if time_diff.abs() > 100 {
+                if other.time_in_system > self.time_in_system {
+                    return true; // Wait for the other vehicle
+                } else {
+                    return false; // We have priority
+                }
+            }
+            // If times are close, use ID as tie-breaker to avoid deadlock
+            else if other.id < self.id {
+                return true; // Lower ID gets priority
+            }
         }
 
         for (x, y, t) in other.get_trajectory(other.current_velocity, time_per_frame, frames) {
             for (own_x, own_y, own_t) in
-                self.get_trajectory(self.current_velocity, time_per_frame, 4)
+                self.get_trajectory(self.current_velocity, time_per_frame, frames)
+            //  Use same 'frames', instead of always
             {
                 // changed >= to > etc. as cars in adjacent lanes were considered colliding because they overlapped by 1 pixel.
                 if own_x + self.w as i32 > x
@@ -508,6 +759,11 @@ impl Vehicle {
     }
 
     fn calculate_new_position(&self, velocity: f32, time: Duration) -> (i32, i32) {
+        // Handle zero velocity case
+        if velocity <= 0.0 {
+            return (self.x, self.y);
+        }
+
         //not sure if i want this as a method on a vehicle that uses it's current position or to takes arbitrary start positions/ values.
         // initially made to be arbitrary with below variables but for now using self
         // still inputting velocity manually as point is to calculate potential positions for velocities before changing it
@@ -520,36 +776,63 @@ impl Vehicle {
             self.end_direction,
         );
 
+        // For straight routes, no turning - just move in current direction
+        if self.route == Route::Straight {
+            return match direction {
+                Direction::North => (start_x, start_y - (velocity * time.as_secs_f32()) as i32),
+                Direction::South => (start_x, start_y + (velocity * time.as_secs_f32()) as i32),
+                Direction::East => (start_x + (velocity * time.as_secs_f32()) as i32, start_y),
+                Direction::West => (start_x - (velocity * time.as_secs_f32()) as i32, start_y),
+            };
+        }
+
+        // For turning routes, calculate time to reach turn point
         let (x_to_turn_point, y_to_turn_point) = (turn_x - start_x, turn_y - start_y);
+
         let time_to_turn_point = match direction {
-            Direction::North => -y_to_turn_point as f32 / velocity,
+            Direction::North => {
+                if y_to_turn_point >= 0 {
+                    y_to_turn_point as f32 / velocity // Moving up (negative y), positive distance
+                } else {
+                    -y_to_turn_point as f32 / velocity
+                }
+            }
             Direction::South => y_to_turn_point as f32 / velocity,
             Direction::East => x_to_turn_point as f32 / velocity,
-            Direction::West => -x_to_turn_point as f32 / velocity,
+            Direction::West => {
+                if x_to_turn_point <= 0 {
+                    -x_to_turn_point as f32 / velocity // Moving left (negative x), positive distance
+                } else {
+                    x_to_turn_point as f32 / velocity
+                }
+            }
         };
+
         let time_after_turn = time.as_secs_f32() - time_to_turn_point;
 
-        // check if going to turn or already turned/ not turning
-        if time_after_turn > 0.0 && time_to_turn_point > 0.0 {
+        // Check if we've reached the turn point and started turning
+        if time_after_turn > 0.0 && time_to_turn_point >= 0.0 {
+            // Vehicle has turned, now moving in end_direction
             match end_direction {
                 Direction::North => (turn_x, turn_y - (velocity * time_after_turn) as i32),
                 Direction::South => (turn_x, turn_y + (velocity * time_after_turn) as i32),
                 Direction::East => (turn_x + (velocity * time_after_turn) as i32, turn_y),
-                Direction::West => (turn_x + (velocity * time_after_turn) as i32, turn_y),
+                Direction::West => (turn_x - (velocity * time_after_turn) as i32, turn_y),
             }
         } else {
+            // Vehicle hasn't reached turn point yet, moving in original direction
             match direction {
                 Direction::North => (start_x, start_y - (velocity * time.as_secs_f32()) as i32),
                 Direction::South => (start_x, start_y + (velocity * time.as_secs_f32()) as i32),
                 Direction::East => (start_x + (velocity * time.as_secs_f32()) as i32, start_y),
-                Direction::West => (start_x + (velocity * time.as_secs_f32()) as i32, start_y),
+                Direction::West => (start_x - (velocity * time.as_secs_f32()) as i32, start_y),
             }
         }
     }
 
     pub fn is_safe_to_move(
         &self,
-        all_vehicles: Vec<Vehicle>,
+        all_vehicles: &[Vehicle], // Changed from Vec<Vehicle>
         time_per_frame: Duration,
         frames: u32,
     ) -> bool {

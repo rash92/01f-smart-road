@@ -184,7 +184,7 @@ fn main() -> Result<(), String> {
 
             for vehicle in vehicles.iter_mut() {
                 // Update vehicle position and state
-                vehicle.update(all_vehicles_snapshot.clone(), dt);
+                vehicle.update(&all_vehicles_snapshot, dt); // Changed from .clone() to &
 
                 // Track velocity statistics
                 max_velocity_achieved = max_velocity_achieved.max(vehicle.current_velocity);
@@ -192,13 +192,26 @@ fn main() -> Result<(), String> {
             }
 
             // STEP 3: Detect close calls (safety distance violations)
-            const CLOSE_CALL_THRESHOLD: i32 = 80; // pixels
+            let mut close_calls_this_frame = 0;
+
             for i in 0..vehicles.len() {
                 for j in (i + 1)..vehicles.len() {
                     if vehicles[i].is_close_call(&vehicles[j], CLOSE_CALL_THRESHOLD) {
+                        close_calls_this_frame += 1;
                         close_calls_count += 1;
+                        println!(
+                            "Close call detected between vehicles {} and {}",
+                            vehicles[i].id, vehicles[j].id
+                        );
                     }
                 }
+            }
+
+            if close_calls_this_frame > 0 {
+                println!(
+                    "Frame close calls: {}, Total: {}",
+                    close_calls_this_frame, close_calls_count
+                );
             }
 
             // STEP 4: Cleanup and collect exit statistics

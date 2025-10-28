@@ -18,7 +18,7 @@ pub const VEHICLE_MIN: u32 = 50;
 pub const VEHICLE_MAX: u32 = 50;
 
 // Physics
-pub const SAFE_DISTANCE: i32 = 100; // Minimum safe distance between vehicles
+pub const SAFE_DISTANCE: i32 = 120; // Minimum safe distance between vehicles
 
 // todo: if not use delete
 /* pub const GRID_SIZE: i32 = 50; // 900px / 18 = 50px
@@ -32,4 +32,4 @@ pub const DEFAULT_VEHICLE_SPEED: i32 = 7; // From VelocityTier::Fast */
 
 pub const MIN_VEHICLE_SPEED: i32 = 3; // From VelocityTier::Slow
 
-pub const CLOSE_CALL_THRESHOLD: i32 = 80; // pixels
+pub const CLOSE_CALL_THRESHOLD: i32 = 60; // pixels
