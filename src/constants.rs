@@ -20,12 +20,14 @@ pub const VEHICLE_MAX: u32 = 50;
 // Physics
 pub const SAFE_DISTANCE: i32 = 0; // Minimum safe distance between vehicles
 
-pub const GRID_SIZE: i32 = 50; // 900px / 18 = 50px
+// todo: if not use delete
+/* pub const GRID_SIZE: i32 = 50; // 900px / 18 = 50px
 pub const COLLISION_ZONE_START_GRID: i32 = 7; // 7 * 50 = 350px
 pub const COLLISION_ZONE_END_GRID: i32 = 10;   // 10 * 50 = 500px (ends at 550px)
 
 pub const COLLISION_ZONE_START_PX: i32 = COLLISION_ZONE_START_GRID * GRID_SIZE; // 350
 pub const COLLISION_ZONE_END_PX: i32 = (COLLISION_ZONE_END_GRID + 1) * GRID_SIZE; // 550
 
-pub const DEFAULT_VEHICLE_SPEED: i32 = 7; // From VelocityTier::Fast
-pub const MIN_VEHICLE_SPEED: i32 = 3;     // From VelocityTier::Slow
+pub const DEFAULT_VEHICLE_SPEED: i32 = 7; // From VelocityTier::Fast */
+
+pub const MIN_VEHICLE_SPEED: i32 = 3; // From VelocityTier::Slow

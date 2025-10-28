@@ -11,13 +11,11 @@
 
 // think i want some extra fields in vehicle struct, instead of just direction and how it's turning, want starting direction, ending direction and/or current direction maybe?
 
-
 // TODO: add id to vehicle, check and apply turn -> split so i can use check turn in calculating trajectory.
 // direction is being used as both starting and current direction, separate them out?
 
-
 use crate::constants::*;
-use crate::vehicle::{Vehicle, Direction, VelocityTier};
+use crate::vehicle::{Direction, Vehicle};
 
 pub struct SmartIntersectionManager {}
 
@@ -27,18 +25,24 @@ impl SmartIntersectionManager {
     }
 
     /// Helper to get grid coordinates from pixel coordinates
-    fn get_grid_coords(x: f32, y: f32) -> (i32, i32) {
-        ((x / GRID_SIZE as f32).floor() as i32, (y / GRID_SIZE as f32).floor() as i32)
-    }
+    // TODO: if not use, delete
+    /*  fn get_grid_coords(x: f32, y: f32) -> (i32, i32) {
+        (
+            (x / GRID_SIZE as f32).floor() as i32,
+            (y / GRID_SIZE as f32).floor() as i32,
+        )
+    } */
 
     /// Helper to check if a vehicle's center is in the core collision zone
-    fn is_in_collision_zone(vehicle: &Vehicle) -> bool {
-        let (cx, cy) = vehicle.center_f32();
-        let (grid_x, grid_y) = Self::get_grid_coords(cx, cy);
+    // TODO: if not use, delete, issue vehicle.center_f32()
+    /*   fn is_in_collision_zone(vehicle: &Vehicle) -> bool {
+           let (cx, cy) = vehicle.center_f32();
+           let (grid_x, grid_y) = Self::get_grid_coords(cx, cy);
 
-        grid_x >= COLLISION_ZONE_START_GRID && grid_x <= COLLISION_ZONE_END_GRID &&
-        grid_y >= COLLISION_ZONE_START_GRID && grid_y <= COLLISION_ZONE_END_GRID
-    }
+           grid_x >= COLLISION_ZONE_START_GRID && grid_x <= COLLISION_ZONE_END_GRID &&
+           grid_y >= COLLISION_ZONE_START_GRID && grid_y <= COLLISION_ZONE_END_GRID
+       }
+    */
 
     /// This is the NEW "brain" function.
     /// It's called ONCE at spawn to find a safe "cruising speed".
@@ -114,8 +118,13 @@ impl SmartIntersectionManager {
         vehicle.cruising_speed
     }
 
-    /// Predicts the (grid_x, grid_y, frame_count) path *within the collision zone*
-    fn predict_path_in_collision_zone(&self, vehicle: &Vehicle, speed: i32) -> Vec<(i32, i32, u32)> {
+    // Predicts the (grid_x, grid_y, frame_count) path *within the collision zone*
+    // TODO: if not use, delete, issue vehicle.center_f32()
+    /* fn predict_path_in_collision_zone(
+        &self,
+        vehicle: &Vehicle,
+        speed: i32,
+    ) -> Vec<(i32, i32, u32)> {
         // ... (This function remains the same as our last version, with the center_f32() fix)
         // ... (Make sure to use the 8-frame buffer in paths_collide_in_time)
 
@@ -132,10 +141,15 @@ impl SmartIntersectionManager {
             // ... (rest of the function is the same)
         }
         path
-    }
+    } */
 
-    /// Checks if two predicted paths have any overlapping (cell, frame) tuples
-    fn paths_collide_in_time(&self, path_a: &[(i32, i32, u32)], path_b: &[(i32, i32, u32)]) -> bool {
+    // Checks if two predicted paths have any overlapping (cell, frame) tuples
+    //  TODO: if not use, delete
+    /*  fn paths_collide_in_time(
+        &self,
+        path_a: &[(i32, i32, u32)],
+        path_b: &[(i32, i32, u32)],
+    ) -> bool {
         for (ax, ay, at) in path_a {
             for (bx, by, bt) in path_b {
                 // Use the 8-frame buffer we discussed
@@ -145,5 +159,5 @@ impl SmartIntersectionManager {
             }
         }
         false // No collision
-    }
+    } */
 }

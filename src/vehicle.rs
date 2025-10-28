@@ -4,8 +4,8 @@ use sdl2::rect::Rect;
 use sdl2::render::Canvas;
 use sdl2::render::Texture;
 use sdl2::video::Window;
-use std::time::{Duration, Instant};
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::time::{Duration, Instant};
 static NEXT_VEHICLE_ID: AtomicU32 = AtomicU32::new(0);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -17,8 +17,8 @@ pub enum Direction {
 }
 
 impl Direction {
-    fn opposite(&self) -> Direction{
-        match self{
+    fn opposite(&self) -> Direction {
+        match self {
             Direction::North => Direction::South,
             Direction::South => Direction::North,
             Direction::East => Direction::West,
@@ -26,8 +26,8 @@ impl Direction {
         }
     }
 
-    fn turn(&self, route: Route) -> Direction{
-        match (self, route){
+    fn turn(&self, route: Route) -> Direction {
+        match (self, route) {
             (dir, Route::Straight) => *dir, // No change
 
             // Right turns
@@ -78,7 +78,7 @@ pub struct Vehicle {
     pub end_direction: Direction,
     // pub current_velocity: VelocityTier,
     pub current_velocity: i32, // Use i32 for 1/7th logic
-    pub cruising_speed: i32, // This is the speed set at spawn
+    pub cruising_speed: i32,   // This is the speed set at spawn
     pub route: Route,
     pub has_turned: bool,
     pub in_intersection: bool,
@@ -173,8 +173,7 @@ impl Vehicle {
         if !self.has_turned {
             self.check_and_apply_turn();
         }
-        if self.is_safe_to_move(all_vehicles, dt, 60){
-
+        if self.is_safe_to_move(all_vehicles, dt, 60) {
             // 5. Apply movement
             match self.direction {
                 Direction::North => self.y -= distance_moved,
@@ -205,13 +204,14 @@ impl Vehicle {
     }
 
     /// Gets the center point as f32
-    pub fn center_f32(&self) -> (f32, f32) {
+    // todo: maybe delete, not use
+    /*    pub fn center_f32(&self) -> (f32, f32) {
         (self.x as f32 + self.w as f32 / 2.0, self.y as f32 + self.h as f32 / 2.0)
-    }
+    } */
 
     // Gets the center point as i32, not sure why we want f32 when pixels have to be ints anyway?
-    pub fn center_i32(&self) -> (i32,i32) {
-        (self.x + self.w as i32/2, self.y + self.h as i32/2)
+    pub fn center_i32(&self) -> (i32, i32) {
+        (self.x + self.w as i32 / 2, self.y + self.h as i32 / 2)
     }
 
     //TODO: May want to check when it's exited the intersection as
@@ -226,15 +226,14 @@ impl Vehicle {
         if self.check_turn() {
             // Snap center to exact lane center
 
-            self.x = self.turn_x - (self.w as i32)/2;
-            self.y = self.turn_y - (self.h as i32)/2;
+            self.x = self.turn_x - (self.w as i32) / 2;
+            self.y = self.turn_y - (self.h as i32) / 2;
             // Apply the turn (updates direction and swaps width/height if needed)
             self.apply_turn();
         }
     }
 
-    fn check_turn(&self) -> bool{
-
+    fn check_turn(&self) -> bool {
         // Define small rectangle around turn point (10x10 region)
         let turn_region = Rect::new(self.turn_x - 5, self.turn_y - 5, 10, 10);
 
@@ -244,8 +243,7 @@ impl Vehicle {
         turn_region.contains_point(center)
     }
 
-
-    fn calculate_turn_point(direction: Direction, route: Route) -> (i32, i32){
+    fn calculate_turn_point(direction: Direction, route: Route) -> (i32, i32) {
         let lane = LANE_WIDTH as i32;
 
         match (direction, route) {
@@ -306,7 +304,7 @@ impl Vehicle {
     fn calculate_start_position(direction: Direction, route: Route) -> (i32, i32, u32, u32) {
         let off_screen: i32 = -(VEHICLE_MAX as i32);
         let lane = LANE_WIDTH as i32;
-        let lanes_from_edge = match route{
+        let lanes_from_edge = match route {
             Route::Left => 0,
             Route::Straight => 1,
             Route::Right => 2,
@@ -315,28 +313,30 @@ impl Vehicle {
 
         match direction {
             Direction::North => (
-                CENTER_X + lanes_from_edge*lane + gap,
+                CENTER_X + lanes_from_edge * lane + gap,
                 SCREEN_BOTTOM_Y,
                 VEHICLE_MIN,
-                VEHICLE_MAX),
+                VEHICLE_MAX,
+            ),
             Direction::South => (
-                CENTER_X - (1 + lanes_from_edge)*lane + gap,
+                CENTER_X - (1 + lanes_from_edge) * lane + gap,
                 off_screen,
                 VEHICLE_MIN,
-                VEHICLE_MAX),
+                VEHICLE_MAX,
+            ),
             Direction::East => (
                 off_screen,
-                CENTER_Y + lanes_from_edge*lane + gap,
+                CENTER_Y + lanes_from_edge * lane + gap,
                 VEHICLE_MAX,
-                VEHICLE_MIN),
+                VEHICLE_MIN,
+            ),
             Direction::West => (
                 SCREEN_RIGHT_X,
-                CENTER_Y - (1 + lanes_from_edge)*lane + gap,
+                CENTER_Y - (1 + lanes_from_edge) * lane + gap,
                 VEHICLE_MAX,
                 VEHICLE_MIN,
             ),
         }
-
     }
 
     // TODO:Optional change to Use a Rotation Queue, dont swapping the dimentions, simply update the movement direction.
@@ -349,7 +349,6 @@ impl Vehicle {
         if (w > h && matches!(self.direction, Direction::North | Direction::South))
             || (h > w && matches!(self.direction, Direction::East | Direction::West))
         {
-
             let (center_x, center_y) = self.center_i32();
             self.x = center_x - (h as i32) / 2;
             self.y = center_y - (w as i32) / 2;
@@ -368,12 +367,8 @@ impl Vehicle {
         // Distance is calculated from the current leading edge to the intersection exit line.
         let distance_to_exit: i32 = match self.direction {
             Direction::North => self.y - ROAD_START_Y, // Distance from front (Y) to Y=310
-            Direction::South => {
-                ROAD_END_Y - (self.y + self.h as i32)
-            } // Distance from back (Y+H) to Y=490
-            Direction::East => {
-                ROAD_END_X - (self.x + self.w as i32)
-            } // Distance from back (X+W) to Y=490
+            Direction::South => ROAD_END_Y - (self.y + self.h as i32), // Distance from back (Y+H) to Y=490
+            Direction::East => ROAD_END_X - (self.x + self.w as i32), // Distance from back (X+W) to Y=490
             Direction::West => self.x - ROAD_START_X as i32, // Distance from front (X) to X=310
         }
         .abs(); // Always a positive distance remaining
@@ -446,94 +441,104 @@ impl Vehicle {
         random_dir
     }
 
-    pub fn get_potential_collision_vehicles(&self, all_vehicles: Vec<Vehicle>) -> Vec<Vehicle>{
+    pub fn get_potential_collision_vehicles(&self, all_vehicles: Vec<Vehicle>) -> Vec<Vehicle> {
         // get a vec of all the vehicles it might collide with based on direction and route
-        match self.route(){
+        match self.route() {
             Route::Right => vec![],
-            Route::Left => all_vehicles.into_iter().filter(|vehicle|
-                vehicle.id != self.id
-                // vehicle.start_direction != self.start_direction &&
-                // vehicle.route != Route::Right
-            ).collect::<Vec<Vehicle>>(),
-            Route::Straight => all_vehicles.into_iter().filter(|vehicle|
+            Route::Left => all_vehicles
+                .into_iter()
+                .filter(
+                    |vehicle| vehicle.id != self.id, // vehicle.start_direction != self.start_direction &&
+                                                     // vehicle.route != Route::Right
+                )
+                .collect::<Vec<Vehicle>>(),
+            Route::Straight => all_vehicles
+                .into_iter()
+                .filter(|vehicle|
                 // !(vehicle.start_direction == self.start_direction ||
                 // !(vehicle.end_direction == self.start_direction ||
                 // vehicle.route == Route::Straight &&
                 // vehicle.start_direction == self.start_direction.opposite())
-                vehicle.id != self.id
-            ).collect::<Vec<Vehicle>>(),
+                vehicle.id != self.id)
+                .collect::<Vec<Vehicle>>(),
         }
     }
 
     pub fn will_collide(&self, other: &Vehicle, time_per_frame: Duration, frames: u32) -> bool {
-
-        if self.id == other.id || self.time_in_system > other.time_in_system{
-            return false
+        if self.id == other.id || self.time_in_system > other.time_in_system {
+            return false;
         }
 
-        for (x,y,t) in other.get_trajectory(other.current_velocity, time_per_frame, frames) {
-            for (own_x, own_y, own_t) in self.get_trajectory(self.current_velocity, time_per_frame, 4){
+        for (x, y, t) in other.get_trajectory(other.current_velocity, time_per_frame, frames) {
+            for (own_x, own_y, own_t) in
+                self.get_trajectory(self.current_velocity, time_per_frame, 4)
+            {
                 // changed >= to > etc. as cars in adjacent lanes were considered colliding because they overlapped by 1 pixel.
-                if own_x + self.w as i32 > x && own_x < x + other.w as i32 && own_y + self.h as i32 > y && own_y < y + other.h as i32  && own_t == t {
-                    if t < 2{
+                if own_x + self.w as i32 > x
+                    && own_x < x + other.w as i32
+                    && own_y + self.h as i32 > y
+                    && own_y < y + other.h as i32
+                    && own_t == t
+                {
+                    if t < 2 {
                         println!("got close! {} and {} in {} frames", self.id, other.id, t);
                     }
-                    return true
+                    return true;
                 }
             }
-        };
-        return false
+        }
+        return false;
     }
 
     // calculate where the car will be in future at a given speed, can decide how many steps to calculate
     // currently returning x and y coords from rect and the time in future that this position will be, last bit may be unnecessary
-    pub fn get_trajectory(&self, velocity: i32, time_per_frame:Duration, frames: u32) -> Vec<(i32,i32,i32)>{
+    pub fn get_trajectory(
+        &self,
+        velocity: i32,
+        time_per_frame: Duration,
+        frames: u32,
+    ) -> Vec<(i32, i32, i32)> {
         //can decide how many steps to calculate, or make it a parameter. possible can get all positions but then would break/ be infinite if car is ever not moving.
-        (0..=frames).map(|frame| {
-            let (x,y) = self.calculate_new_position(velocity as f32, frame*time_per_frame);
-            (x,y, frame as i32)
-        }).collect::<Vec<(i32,i32,i32)>>()
+        (0..=frames)
+            .map(|frame| {
+                let (x, y) = self.calculate_new_position(velocity as f32, frame * time_per_frame);
+                (x, y, frame as i32)
+            })
+            .collect::<Vec<(i32, i32, i32)>>()
     }
 
-    fn calculate_new_position(&self, velocity: f32, time: Duration) -> (i32,i32) {
+    fn calculate_new_position(&self, velocity: f32, time: Duration) -> (i32, i32) {
         //not sure if i want this as a method on a vehicle that uses it's current position or to takes arbitrary start positions/ values.
         // initially made to be arbitrary with below variables but for now using self
         // still inputting velocity manually as point is to calculate potential positions for velocities before changing it
-        let (
-            start_x,
-            start_y,
-            turn_x,
-            turn_y,
-            direction,
-            end_direction
-        ) = (
+        let (start_x, start_y, turn_x, turn_y, direction, end_direction) = (
             self.x,
             self.y,
             self.turn_x,
             self.turn_y,
             self.direction,
-            self.end_direction
+            self.end_direction,
         );
 
         let (x_to_turn_point, y_to_turn_point) = (turn_x - start_x, turn_y - start_y);
-        let time_to_turn_point = match direction{
+        let time_to_turn_point = match direction {
             Direction::North => -y_to_turn_point as f32 / velocity,
             Direction::South => y_to_turn_point as f32 / velocity,
-            Direction::East => x_to_turn_point as f32/ velocity,
+            Direction::East => x_to_turn_point as f32 / velocity,
             Direction::West => -x_to_turn_point as f32 / velocity,
         };
         let time_after_turn = time.as_secs_f32() - time_to_turn_point;
 
         // check if going to turn or already turned/ not turning
-        if time_after_turn > 0.0 && time_to_turn_point > 0.0{
-            match end_direction{
+        if time_after_turn > 0.0 && time_to_turn_point > 0.0 {
+            match end_direction {
                 Direction::North => (turn_x, turn_y - (velocity * time_after_turn) as i32),
                 Direction::South => (turn_x, turn_y + (velocity * time_after_turn) as i32),
                 Direction::East => (turn_x + (velocity * time_after_turn) as i32, turn_y),
                 Direction::West => (turn_x + (velocity * time_after_turn) as i32, turn_y),
             }
-        } else{
-            match direction{
+        } else {
+            match direction {
                 Direction::North => (start_x, start_y - (velocity * time.as_secs_f32()) as i32),
                 Direction::South => (start_x, start_y + (velocity * time.as_secs_f32()) as i32),
                 Direction::East => (start_x + (velocity * time.as_secs_f32()) as i32, start_y),
@@ -542,7 +547,15 @@ impl Vehicle {
         }
     }
 
-    pub fn is_safe_to_move(&self, all_vehicles: Vec<Vehicle>, time_per_frame: Duration, frames: u32) -> bool {
-        !self.get_potential_collision_vehicles(all_vehicles).iter().any(|vehicle| self.will_collide(vehicle, time_per_frame, frames))
+    pub fn is_safe_to_move(
+        &self,
+        all_vehicles: Vec<Vehicle>,
+        time_per_frame: Duration,
+        frames: u32,
+    ) -> bool {
+        !self
+            .get_potential_collision_vehicles(all_vehicles)
+            .iter()
+            .any(|vehicle| self.will_collide(vehicle, time_per_frame, frames))
     }
 }

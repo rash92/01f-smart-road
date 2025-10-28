@@ -52,7 +52,7 @@ fn main() -> Result<(), String> {
     let texture_road = texture_creator.load_texture("assets/background.png")?;
 
     let mut vehicles = Vec::new();
-    let mut sim = SmartIntersectionManager::new();
+    let sim = SmartIntersectionManager::new();
 
     // Stats and Control variables
     let mut max_velocity_achieved = 0;
