@@ -1,7 +1,7 @@
 mod constants;
+mod smart_intersection;
 mod stats;
 mod vehicle;
-mod smart_intersection;
 
 use sdl2::event::Event;
 use sdl2::image::{self, InitFlag, LoadTexture};
@@ -11,9 +11,9 @@ use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use constants::*;
+use smart_intersection::SmartIntersectionManager;
 use stats::{display_statistics, display_stats_overlay};
 use vehicle::{Direction, Route, Vehicle, VelocityTier};
-use smart_intersection::SmartIntersectionManager;
 
 // TODO: Collision Avoidance(smart_intersection.rs), Animation impliment
 fn main() -> Result<(), String> {
@@ -76,6 +76,8 @@ fn main() -> Result<(), String> {
 
     let mut last_text_update = Instant::now();
     let mut stats_texture: Option<sdl2::render::Texture> = None;
+    let target_frame_time = Duration::from_micros(16_666); // ~60 FPS
+    let mut fps_smoothed: Option<f32> = None;
 
     'running: loop {
         let current_instant = Instant::now();
@@ -124,16 +126,15 @@ fn main() -> Result<(), String> {
 
                                 let safe_speed = match route {
                                     Route::Left => 500,
-                                    _ => 500
+                                    _ => 500,
                                 };
                                 let vehicle = Vehicle::new(dir, route, safe_speed);
                                 vehicles.push(vehicle);
                                 last_spawn.insert((dir, route), current_instant);
-
                             }
                         }
                     }
-                },
+                }
                 _ => {}
             }
         }
@@ -154,22 +155,19 @@ fn main() -> Result<(), String> {
                 last_spawn.get(&(dir, route)).copied(),
             ) {
                 // --- basic letter of audit speed choice ---
-                    let safe_speed = match route{
-                        Route::Left => 500,
-                        _ => 500
-                    };
-                    let vehicle = Vehicle::new(dir, route, safe_speed);
-                    vehicles.push(vehicle);
-                    last_spawn.insert((dir, route), current_instant);
-                    last_auto_spawn = current_instant;
-
+                let safe_speed = match route {
+                    Route::Left => 500,
+                    _ => 500,
+                };
+                let vehicle = Vehicle::new(dir, route, safe_speed);
+                vehicles.push(vehicle);
+                last_spawn.insert((dir, route), current_instant);
+                last_auto_spawn = current_instant;
             }
         }
 
-
         // --- LOGIC UPDATE (SIMPLIFIED) ---
         if !paused {
-
             // 1. Determine target speeds (ONLY for same-lane safety)
             let mut target_speeds: Vec<(u32, i32)> = Vec::new();
             for vehicle in &vehicles {
@@ -218,8 +216,15 @@ fn main() -> Result<(), String> {
         }
 
         // Drawing
-        // Update FPS estimate
-        let fps_smoothed = 1.0 / dt.as_secs_f32();
+        // Instantaneous FPS (raw, per frame)
+        let inst_fps = 1.0 / dt.as_secs_f32();
+
+        // Smoothed FPS (EMA) , 90% weight from the previous smoothed value, 10% weight from the current instantaneous FPS
+        fps_smoothed = Some(match fps_smoothed {
+            Some(prev) => prev * 0.9 + inst_fps * 0.1, // 10% toward new frame
+            None => inst_fps,                          // first frame sets the value
+        });
+        let display_fps = fps_smoothed.unwrap_or(inst_fps);
 
         canvas.set_draw_color(Color::RGB(0, 0, 0));
         canvas.clear();
@@ -237,15 +242,16 @@ fn main() -> Result<(), String> {
 
         // FPS Bar (Yellow)
         let fps_cap = 120.0;
-        let fps_w = ((fps_smoothed.min(fps_cap) / fps_cap) * 200.0) as u32;
+        let fps_w = ((display_fps.min(fps_cap) / fps_cap) * 200.0) as u32;
         canvas.set_draw_color(Color::RGB(220, 200, 40));
         let _ = canvas.fill_rect(sdl2::rect::Rect::new(18, 18, fps_w.min(250), 14));
 
         // === Stats Text Rendering (update every 500ms) ===
         if current_instant.duration_since(last_text_update) > Duration::from_millis(500) {
             let stats_text = format!(
-                "FPS: {:.1}\nVehicles: {}\nCleared: {}\nAuto-Spawn: {}\nStatus: {}",
-                fps_smoothed,
+                "FPS: {:.1} (avg {:.1})\nVehicles: {}\nCleared: {}\nAuto-Spawn: {}\nStatus: {}",
+                inst_fps,
+                display_fps,
                 vehicles.len(),
                 vehicles_cleared_count,
                 if auto_spawn { "ON" } else { "OFF" },
@@ -274,9 +280,9 @@ fn main() -> Result<(), String> {
         canvas.present();
 
         // Frame Rate Capping (Attempting to maintain 60FPS)
-        let frame_time = current_instant.elapsed();
-        if frame_time < Duration::from_millis(1000 / 60) {
-            std::thread::sleep(Duration::from_millis(1000 / 60) - frame_time);
+        let frame_time = Instant::now().duration_since(current_instant);
+        if frame_time < target_frame_time {
+            std::thread::sleep(target_frame_time - frame_time);
         }
     }
 
