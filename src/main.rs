@@ -56,13 +56,14 @@ fn main() -> Result<(), String> {
 
     // Stats and Control variables
     let mut max_velocity_achieved = 0;
-    let mut min_velocity_achieved = VelocityTier::Fast as i32 + 1;
+    // let mut min_velocity_achieved = VelocityTier::Fast as i32 + 1;
+    let mut min_velocity_achieved = i32::MAX;
     let mut max_clearance_time = Duration::ZERO;
     let mut min_clearance_time = Duration::from_secs(999);
     let mut vehicles_cleared_count = 0;
 
     // TODO: close_calls_count Not Calculated yet: This variable is initialized to 0 but is never incremented. The SIM algorithm must detect and count safety distance violations to fulfill the statistics requirement.
-    let close_calls_count = 0;
+    let mut close_calls_count = 0;
     let mut auto_spawn = false;
 
     let mut event_pump = sdl_context.event_pump()?;
@@ -124,10 +125,17 @@ fn main() -> Result<(), String> {
                             ) {
                                 // --- Basic letter of audit speed choice---
 
-                                let safe_speed = match route {
+                                /*  let safe_speed = match route {
                                     Route::Left => 500,
                                     _ => 500,
+                                }; */
+
+                                let safe_speed = match route {
+                                    Route::Left => VelocityTier::Slow as i32,
+                                    Route::Straight => VelocityTier::Medium as i32,
+                                    Route::Right => VelocityTier::Fast as i32,
                                 };
+
                                 let vehicle = Vehicle::new(dir, route, safe_speed);
                                 vehicles.push(vehicle);
                                 last_spawn.insert((dir, route), current_instant);
@@ -166,35 +174,34 @@ fn main() -> Result<(), String> {
             }
         }
 
-        // --- LOGIC UPDATE (SIMPLIFIED) ---
+        // --- LOGIC UPDATE (IMPROVED) ---
         if !paused {
-            // 1. Determine target speeds (ONLY for same-lane safety)
-            let mut target_speeds: Vec<(u32, i32)> = Vec::new();
-            for vehicle in &vehicles {
-                // This function now ONLY handles tailgating.
-                let target_speed = sim.update_vehicle_speed(vehicle, &vehicles);
-                target_speeds.push((vehicle.id, target_speed));
-            }
+            // STEP 1: Smart Intersection Manager decides speeds
+            sim.manage_intersection(&mut vehicles, dt);
 
-            let all_vehicles = vehicles.clone();
-            // 2. Apply target speeds and update physics
+            // STEP 2: Update all vehicles with their assigned speeds
+            let all_vehicles_snapshot = vehicles.clone(); // Clone once for all vehicles
+
             for vehicle in vehicles.iter_mut() {
-                if let Some((_, speed)) = target_speeds.iter().find(|(id, _)| *id == vehicle.id) {
-                    vehicle.current_velocity = *speed;
-                }
+                // Update vehicle position and state
+                vehicle.update(all_vehicles_snapshot.clone(), dt);
 
-                // TEMP: janky check to see if collision detection working, should likely not be cloning this much and do it with references instead.
-                // if !vehicle.is_safe_to_move(all_vehicles.clone(), dt, 120){
-                //     continue;
-                // };
-                vehicle.update(all_vehicles.clone(), dt);
-                // println!("{:?}",vehicle.get_trajectory(vehicle.current_velocity, dt));
-                let speed = vehicle.current_velocity as i32;
-                max_velocity_achieved = max_velocity_achieved.max(speed);
-                min_velocity_achieved = min_velocity_achieved.min(speed);
+                // Track velocity statistics
+                max_velocity_achieved = max_velocity_achieved.max(vehicle.current_velocity);
+                min_velocity_achieved = min_velocity_achieved.min(vehicle.current_velocity);
             }
 
-            // STEP 2: Cleanup and Stat Collection
+            // STEP 3: Detect close calls (safety distance violations)
+            const CLOSE_CALL_THRESHOLD: i32 = 80; // pixels
+            for i in 0..vehicles.len() {
+                for j in (i + 1)..vehicles.len() {
+                    if vehicles[i].is_close_call(&vehicles[j], CLOSE_CALL_THRESHOLD) {
+                        close_calls_count += 1;
+                    }
+                }
+            }
+
+            // STEP 4: Cleanup and collect exit statistics
             vehicles.retain(|v| {
                 if v.is_on_screen() {
                     true

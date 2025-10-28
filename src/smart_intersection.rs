@@ -15,13 +15,95 @@
 // direction is being used as both starting and current direction, separate them out?
 
 use crate::constants::*;
+use crate::vehicle::VelocityTier;
 use crate::vehicle::{Direction, Vehicle};
+use std::collections::HashMap;
+use std::time::Duration;
 
 pub struct SmartIntersectionManager {}
 
 impl SmartIntersectionManager {
     pub fn new() -> Self {
         SmartIntersectionManager {}
+    }
+
+    /// Central decision maker - adjusts speeds to prevent collisions
+    pub fn manage_intersection(&self, vehicles: &mut Vec<Vehicle>, dt: Duration) {
+        let mut speed_adjustments: HashMap<u32, i32> = HashMap::new();
+
+        // Separate vehicles into those in intersection and those approaching
+        let mut in_intersection: Vec<&Vehicle> = Vec::new();
+        let mut approaching: Vec<&Vehicle> = Vec::new();
+
+        for vehicle in vehicles.iter() {
+            if vehicle.in_intersection {
+                in_intersection.push(vehicle);
+            } else {
+                approaching.push(vehicle);
+            }
+        }
+
+        // --- PRIORITY RULES ---
+        for i in 0..vehicles.len() {
+            for j in (i + 1)..vehicles.len() {
+                if vehicles[i].will_collide(&vehicles[j], dt, 45) {
+                    let slower_id = self.determine_slower(&vehicles[i], &vehicles[j]);
+                    speed_adjustments
+                        .entry(slower_id)
+                        .or_insert(VelocityTier::Slow as i32);
+                }
+            }
+        }
+
+        // --- Tailgating / same-lane safety ---
+        for vehicle in vehicles.iter() {
+            let tailgate_speed = self.update_vehicle_speed(vehicle, vehicles);
+            if tailgate_speed < vehicle.current_velocity {
+                speed_adjustments.insert(vehicle.id, tailgate_speed);
+            }
+        }
+
+        // --- Apply speed adjustments ---
+        for vehicle in vehicles.iter_mut() {
+            if let Some(&new_speed) = speed_adjustments.get(&vehicle.id) {
+                vehicle.current_velocity = new_speed;
+            } else {
+                // Not slowed down → return to cruising speed
+                vehicle.current_velocity = vehicle.cruising_speed;
+            }
+        }
+    }
+
+    /// Determine which vehicle should slow down based on intersection priority
+    fn determine_slower(&self, v1: &Vehicle, v2: &Vehicle) -> u32 {
+        if v1.in_intersection && !v2.in_intersection {
+            v2.id
+        } else if !v1.in_intersection && v2.in_intersection {
+            v1.id
+        } else if v1.in_intersection && v2.in_intersection {
+            if v1.time_in_system < v2.time_in_system {
+                v2.id
+            } else {
+                v1.id
+            }
+        } else {
+            // Both approaching
+            if self.distance_to_intersection(v1) < self.distance_to_intersection(v2) {
+                v2.id
+            } else {
+                v1.id
+            }
+        }
+    }
+
+    /// Calculate distance to intersection entry
+    fn distance_to_intersection(&self, vehicle: &Vehicle) -> i32 {
+        match vehicle.direction {
+            Direction::North => vehicle.y - ROAD_END_Y,
+            Direction::South => ROAD_START_Y - vehicle.y,
+            Direction::East => ROAD_START_X - vehicle.x,
+            Direction::West => vehicle.x - ROAD_END_X,
+        }
     }
 
     /// Helper to get grid coordinates from pixel coordinates

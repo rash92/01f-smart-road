@@ -59,9 +59,9 @@ pub enum Route {
 //have velocities be in pixels per second instead of per frame
 //also makes it easy to do the multiply and divide by 7 stuff chris mentioned
 pub enum VelocityTier {
-    Slow = 7,
-    Medium = 70,
-    Fast = 210, // made this lower to make testing easier but ok to leave as 490 so 7 * medium
+    Slow = 100,   // ~6px/frame at 60 FPS
+    Medium = 200, // ~12px/frame
+    Fast = 300,   // ~18px/frame
 }
 
 #[derive(Clone)]
@@ -557,5 +557,22 @@ impl Vehicle {
             .get_potential_collision_vehicles(all_vehicles)
             .iter()
             .any(|vehicle| self.will_collide(vehicle, time_per_frame, frames))
+    }
+
+    /// Checks if another vehicle is within unsafe distance
+    pub fn is_close_call(&self, other: &Vehicle, safety_margin: i32) -> bool {
+        if self.id == other.id {
+            return false;
+        }
+
+        let rect1 = self.get_rect();
+        let rect2 = other.get_rect();
+
+        // Calculate the distance between closest edges
+        let dx = (rect1.x() - rect2.x()).abs() - (rect1.width() + rect2.width()) as i32 / 2;
+        let dy = (rect1.y() - rect2.y()).abs() - (rect1.height() + rect2.height()) as i32 / 2;
+
+        let distance = (dx.max(0).pow(2) + dy.max(0).pow(2)) as f32;
+        distance.sqrt() < safety_margin as f32 && distance.sqrt() > 0.0
     }
 }

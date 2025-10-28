@@ -1,4 +1,4 @@
-use crate::constants::{INTERSECTION_START};
+use crate::constants::INTERSECTION_START;
 use crate::vehicle::VelocityTier;
 use sdl2::event::Event;
 use sdl2::keyboard::Keycode;
@@ -65,8 +65,13 @@ pub fn display_stats_overlay(
     let overlay_y = INTERSECTION_START; // 300
 
     // Format the stats text
-    let min_vel_display = if min_vel > VelocityTier::Fast as i32 { 0 } else { min_vel };
-    let min_time_display = if min_time.as_secs() == 999 { 0.0 } else { min_time.as_secs_f32() };
+    // let min_vel_display = if min_vel > VelocityTier::Fast as i32 { 0 } else { min_vel };
+    let min_vel_display = if min_vel == i32::MAX { 0 } else { min_vel };
+    let min_time_display = if min_time.as_secs() == 999 {
+        0.0
+    } else {
+        min_time.as_secs_f32()
+    };
 
     let stats_lines: Vec<(String, u8)> = vec![
         ("SIMULATION STATISTICS".to_string(), 0), // 0 = title
@@ -129,7 +134,13 @@ pub fn display_stats_overlay(
                 canvas.copy(&texture, None, Some(text_rect))?;
             }
 
-            y_offset += if i == 0 { 35 } else if i == 1 { 5 } else { 26 };
+            y_offset += if i == 0 {
+                35
+            } else if i == 1 {
+                5
+            } else {
+                26
+            };
         }
 
         canvas.present();
