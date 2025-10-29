@@ -670,18 +670,6 @@ impl Vehicle {
         }
     }
 
-    /// Public getter for direction
-    pub fn direction(&self) -> Direction {
-        self.direction
-    }
-
-    /// Public getter for route
-    // TODO: not yet used
-    #[allow(dead_code)]
-    pub fn route(&self) -> Route {
-        self.route
-    }
-
     pub fn draw(&self, canvas: &mut Canvas<Window>, texture: &Texture) {
         let sprite_rect = match self.direction {
             Direction::North => Rect::new(0, 0, 64, 64),
@@ -693,27 +681,19 @@ impl Vehicle {
     }
 
     /// method to check if a vehicle is still on screen
-    /*  pub fn is_on_screen(&self) -> bool {
-        let rect = self.get_rect();
-        // Allow vehicle to fully leave the screen
-        match self.direction() {
-            Direction::North => rect.y() > -50,
-            Direction::South => rect.y() < 850,
-            Direction::East => rect.x() < 850,
-            Direction::West => rect.x() > -50,
-        }
-    } */
-
     pub fn is_on_screen(&self) -> bool {
-        let rect = self.get_rect();
-
         let margin_x = self.w as i32; // vehicle width
         let margin_y = self.h as i32; // vehicle height
 
-        rect.x() > -margin_x                              // Not too far left
-        && rect.x() < SCREEN_WIDTH as i32 + margin_x    // Not too far right  
-        && rect.y() > -margin_y                  // Not too far up
-         && rect.y() < SCREEN_HEIGHT as i32 + margin_y // Not too far down
+        // The rect is the current drawing position (x, y, w, h)
+        let rect = self.get_rect();
+
+        match self.direction {
+            Direction::North => rect.y() > -margin_y,
+            Direction::South => rect.y() < SCREEN_HEIGHT as i32 - margin_y,
+            Direction::East => rect.x() < SCREEN_WIDTH as i32 - margin_x,
+            Direction::West => rect.x() > -margin_x,
+        }
     }
 
     pub fn gen_random_route(rng: &mut impl Rng) -> Route {
