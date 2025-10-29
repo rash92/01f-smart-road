@@ -125,12 +125,41 @@ impl Vehicle {
         current_instant: Instant,
         last_spawn: Option<Instant>,
     ) -> bool {
-        const MIN_SPAWN_INTERVAL: Duration = Duration::from_millis(240);
+        const MIN_SPAWN_INTERVAL: Duration = Duration::from_millis(500);
 
         // Time check
         if let Some(last) = last_spawn {
             if current_instant.duration_since(last) < MIN_SPAWN_INTERVAL {
                 return false;
+            }
+        }
+
+        // **Left turn specific check** Only one left turn per direction at a time
+        if route == Route::Left {
+            // Check if there's already a left-turning vehicle from same direction that hasn't turned yet
+            for v in vehicles.iter() {
+                if v.start_direction == direction
+                    && v.route == Route::Left
+                    && !v.in_intersection
+                    && !v.has_turned
+                {
+                    return false;
+                }
+            }
+        }
+
+        // **Straight route specific check**  Prevent spawning too close to intersection
+        if route == Route::Straight {
+            // Check if there's already a straight vehicle from same direction that hasn't entered intersection yet
+            for v in vehicles.iter() {
+                if v.start_direction == direction && v.route == Route::Straight {
+                    // Block spawning if vehicle is approaching intersection OR still in intersection
+                    let is_before_enter_intersection =
+                        v.in_intersection || v.distance_to_intersection() <= 300;
+                    if is_before_enter_intersection {
+                        return false;
+                    }
+                }
             }
         }
 
@@ -217,10 +246,6 @@ impl Vehicle {
 
         if exit_detected {
             self.in_intersection = false;
-            println!(
-                "Vehicle {} ({:?}) exited intersection at ({},{})",
-                self.id, self.direction, self.x, self.y
-            );
         }
     }
 
@@ -256,6 +281,62 @@ impl Vehicle {
             self.y = self.turn_y - (self.h as i32) / 2;
             // Apply the turn (updates direction and swaps width/height if needed)
             self.apply_turn();
+        }
+    }
+    /// Add distance calculation method
+    /*  fn distance_to_intersection(&self) -> i32 {
+        let (vehicle_center_x, vehicle_center_y) = self.center_i32();
+
+        match self.direction {
+            Direction::North => (vehicle_center_y - CENTER_Y).max(0),
+            Direction::South => (CENTER_Y - vehicle_center_y).max(0),
+            Direction::East => (CENTER_X - vehicle_center_x).max(0),
+            Direction::West => (vehicle_center_x - CENTER_X).max(0),
+        }
+    } */
+
+    // Calculate distance from vehicle's front edge to intersection entry point
+    fn distance_to_intersection(&self) -> i32 {
+        // If already in intersection, return 0
+        if self.in_intersection {
+            return 0;
+        }
+
+        match self.direction {
+            Direction::North => {
+                // Front edge is at self.y, entry line is at ROAD_END_Y
+                // Only return positive distance if approaching
+                if self.y > ROAD_END_Y {
+                    self.y - ROAD_END_Y
+                } else {
+                    0 // Already at or past entry line
+                }
+            }
+            Direction::South => {
+                let front_edge = self.y + self.h as i32;
+                if front_edge < ROAD_START_Y {
+                    ROAD_START_Y - front_edge
+                } else {
+                    0 // Already at or past entry line
+                }
+            }
+            Direction::East => {
+                // Front edge is at self.x + self.w, entry line is at ROAD_START_X
+                let front_edge = self.x + self.w as i32;
+                if front_edge < ROAD_START_X {
+                    ROAD_START_X - front_edge
+                } else {
+                    0 // Already at or past entry line
+                }
+            }
+            Direction::West => {
+                // Front edge is at self.x, entry line is at ROAD_END_X
+                if self.x > ROAD_END_X {
+                    self.x - ROAD_END_X
+                } else {
+                    0 // Already at or past entry line
+                }
+            }
         }
     }
 
@@ -549,6 +630,7 @@ impl Vehicle {
         }
     }
 
+    // TODO: maybe delete
     /// Get intersection quadrant bounds
     /* pub fn get_quadrant_bounds(quadrant: &str) -> (i32, i32, i32, i32) {
         let center_x = CENTER_X;
@@ -653,10 +735,11 @@ impl Vehicle {
 
     pub fn will_collide(&self, other: &Vehicle, time_per_frame: Duration, frames: u32) -> bool {
         if self.id == other.id || self.time_in_system > other.time_in_system {
-            // TODO not use this correct
+            // TODO not sure use this correct
             return false;
         }
 
+        // TODO: maybe delete
         /* // **QUADRANT-BASED PRIORITY LOGIC**
         if self.route == Route::Straight && other.route == Route::Straight {
             // Check if vehicles have quadrant conflicts
