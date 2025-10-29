@@ -195,7 +195,7 @@ impl Vehicle {
         // let distance_moved = distance_moved.round() as i32; // Round to nearest pixel for SDL
 
         // 3. Detect intersection  entry/exit(must run BEFORE movement and turning)
-        if !self.in_intersection {
+        if !self.has_turned && !self.in_intersection {
             self.check_intersection_entry();
         } else {
             self.check_intersection_exit(); // reset flag
@@ -216,10 +216,30 @@ impl Vehicle {
                 Direction::West => self.x -= distance_moved,
             }
         }
+        // check intersection for straight again, need to check becase straight will never turn,
+        // and once in intersection will never be set back to false
+        if self.route == Route::Straight && self.in_intersection {
+            self.check_intersection_exit(); // reset flag
+        }
     }
 
     /// Checks if the vehicle has crossed the intersection start boundary.
     fn check_intersection_entry(&mut self) {
+        println!("\n=== Vehicle ID: {} Approaching Intersection ===", self.id);
+        println!(
+            "Route: {:?}, Start Dir: {:?}, Current Dir: {:?}, Pos: ({}, {}), Vel: {}, In Intersection : {}, Distance to Int: {}, , Has Turned : {}",
+            self.route,
+            self.start_direction,
+            self.direction,
+            self.x,
+            self.y,
+            self.current_velocity,
+            self.in_intersection,
+            self.distance_to_intersection(),
+            self.has_turned
+        );
+        println!("==========================================\n");
+
         let entry_detected = match self.direction {
             Direction::North => self.y <= ROAD_END_Y,
             Direction::South => self.y + self.h as i32 >= ROAD_START_Y,
@@ -236,6 +256,19 @@ impl Vehicle {
         if !self.in_intersection {
             return;
         }
+
+        println!("\n=== Vehicle ID: {} Checking Exit ===", self.id);
+        println!(
+            "Route: {:?}, Start Dir: {:?}, Current Dir: {:?}, Pos: ({}, {}), Vel: {}, In Intersection: {}, Has Turned : {}",
+            self.route,
+            self.start_direction,
+            self.direction,
+            self.x,
+            self.y,
+            self.current_velocity,
+            self.in_intersection,
+            self.has_turned
+        );
 
         let exit_detected = match self.direction {
             Direction::North => self.y + self.h as i32 <= ROAD_START_Y, // Back edge clears
@@ -274,6 +307,11 @@ impl Vehicle {
     /// Checks if the vehicle has reached its pre-calculated turning coordinate
     /// and applies the turn when its center passes the turn point.
     fn check_and_apply_turn(&mut self) {
+        // dont check again if already turned
+        if self.has_turned {
+            return; // Already turned, don't check again
+        }
+
         if self.check_turn() {
             // Snap center to exact lane center
 
@@ -296,7 +334,7 @@ impl Vehicle {
     } */
 
     // Calculate distance from vehicle's front edge to intersection entry point
-    fn distance_to_intersection(&self) -> i32 {
+    /* fn distance_to_intersection(&self) -> i32 {
         // If already in intersection, return 0
         if self.in_intersection {
             return 0;
@@ -335,6 +373,85 @@ impl Vehicle {
                     self.x - ROAD_END_X
                 } else {
                     0 // Already at or past entry line
+                }
+            }
+        }
+    } */
+
+    // Calculate distance from vehicle's front edge to intersection entry point
+    fn distance_to_intersection(&self) -> i32 {
+        // If already in intersection, return 0
+        if self.in_intersection {
+            return 0;
+        }
+
+        // **FIXED: Check exit using route + start_direction for correct boundary**
+        let has_exited = match (self.start_direction, self.route) {
+            // **STRAIGHT ROUTES: Exit same direction as entry**
+            (Direction::North, Route::Straight) => self.y + self.h as i32 <= ROAD_START_Y,
+            (Direction::South, Route::Straight) => self.y >= ROAD_END_Y,
+            (Direction::East, Route::Straight) => self.x >= ROAD_END_X,
+            (Direction::West, Route::Straight) => self.x + self.w as i32 <= ROAD_START_X,
+
+            // **RIGHT TURNS: Exit 90° clockwise from entry**
+            (Direction::North, Route::Right) => self.x >= ROAD_END_X, // North right → exit East
+            (Direction::East, Route::Right) => self.y >= ROAD_END_Y,  // East right → exit South
+            (Direction::South, Route::Right) => self.x + self.w as i32 <= ROAD_START_X, // South right → exit West
+            (Direction::West, Route::Right) => self.y + self.h as i32 <= ROAD_START_Y, // West right → exit North
+
+            // **LEFT TURNS: Exit 90° counter-clockwise from entry**
+            (Direction::North, Route::Left) => self.x + self.w as i32 <= ROAD_START_X, // North left → exit West
+            (Direction::West, Route::Left) => self.y >= ROAD_END_Y, // West left → exit South
+            (Direction::South, Route::Left) => self.x >= ROAD_END_X, // South left → exit East
+            (Direction::East, Route::Left) => self.y + self.h as i32 <= ROAD_START_Y, // East left → exit North
+        };
+
+        if has_exited {
+            return -1; // Vehicle has exited intersection
+        }
+
+        // **Check if vehicle is currently IN intersection bounds**
+        let center = self.center_i32();
+        let in_intersection_bounds = center.0 >= ROAD_START_X
+            && center.0 <= ROAD_END_X
+            && center.1 >= ROAD_START_Y
+            && center.1 <= ROAD_END_Y;
+
+        if in_intersection_bounds {
+            return 0; // Vehicle is in intersection
+        }
+
+        // **Calculate distance to intersection entry point (approaching)**
+        // Use start_direction for entry detection
+        match self.start_direction {
+            Direction::North => {
+                if self.y > ROAD_END_Y {
+                    self.y - ROAD_END_Y
+                } else {
+                    0
+                }
+            }
+            Direction::South => {
+                let front_edge = self.y + self.h as i32;
+                if front_edge < ROAD_START_Y {
+                    ROAD_START_Y - front_edge
+                } else {
+                    0
+                }
+            }
+            Direction::East => {
+                let front_edge = self.x + self.w as i32;
+                if front_edge < ROAD_START_X {
+                    ROAD_START_X - front_edge
+                } else {
+                    0
+                }
+            }
+            Direction::West => {
+                if self.x > ROAD_END_X {
+                    self.x - ROAD_END_X
+                } else {
+                    0
                 }
             }
         }
@@ -463,7 +580,11 @@ impl Vehicle {
             // Swap w and h in the struct
             std::mem::swap(&mut self.w, &mut self.h);
         }
-        self.has_turned = true;
+
+        // straight should not turn at all
+        if self.route != Route::Straight {
+            self.has_turned = true;
+        }
     }
 
     /// Calculates the remaining distance and time required to clear the intersection.
@@ -739,6 +860,25 @@ impl Vehicle {
             return false;
         }
 
+        /*  // Improved: Check if other vehicle will still be there when I arrive
+               if other.in_intersection {
+                   let my_arrival_time = Duration::from_secs_f32(
+                       self.distance_to_intersection() as f32 / self.current_velocity as f32,
+                   );
+
+                   if other.time_to_clear > my_arrival_time {
+                       return true; // Other vehicle will still be there when I arrive
+                   }
+                   return false; // Other vehicle will be gone by the time I arrive
+               }
+
+               // **NEW: Add the intersection priority logic here**
+               // Vehicles closer to clearing intersection get higher priority
+               if other.in_intersection && self.in_intersection {
+                   // Vehicle that will clear intersection sooner gets priority
+                   return self.time_to_clear > other.time_to_clear;
+               }
+        */
         // TODO: maybe delete
         /* // **QUADRANT-BASED PRIORITY LOGIC**
         if self.route == Route::Straight && other.route == Route::Straight {

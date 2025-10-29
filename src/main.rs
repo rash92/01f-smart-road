@@ -163,9 +163,15 @@ fn main() -> Result<(), String> {
                 last_spawn.get(&(dir, route)).copied(),
             ) {
                 // --- basic letter of audit speed choice ---
-                let safe_speed = match route {
+                /*  let safe_speed = match route {
                     Route::Left => 500,
                     _ => 500,
+                }; */
+
+                let safe_speed = match route {
+                    Route::Left => VelocityTier::Slow as i32,
+                    Route::Straight => VelocityTier::Medium as i32,
+                    Route::Right => VelocityTier::Fast as i32,
                 };
                 let vehicle = Vehicle::new(dir, route, safe_speed);
                 vehicles.push(vehicle);
@@ -233,6 +239,29 @@ fn main() -> Result<(), String> {
                     false
                 }
             });
+
+            // STEP 5: Debug - Print all vehicle details
+            if !vehicles.is_empty() {
+                println!(
+                    "\n=== Current Vehicles on Screen Total:{} ===",
+                    vehicles.len()
+                );
+                for vehicle in &vehicles {
+                    println!(
+                        "ID: {}, Route: {:?}, Start Direction: {:?}, Current Direction now: {:?}, Position: ({}, {}), Velocity: {}, In Intersection: {}, Has Turned: {}",
+                        vehicle.id,
+                        vehicle.route,
+                        vehicle.start_direction,
+                        vehicle.direction,
+                        vehicle.x,
+                        vehicle.y,
+                        vehicle.current_velocity,
+                        vehicle.in_intersection,
+                        vehicle.has_turned
+                    );
+                }
+                println!("==========================================\n");
+            }
         }
 
         // Drawing
