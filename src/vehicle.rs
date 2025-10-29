@@ -6,6 +6,7 @@ use sdl2::render::Texture;
 use sdl2::video::Window;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
+
 static NEXT_VEHICLE_ID: AtomicU32 = AtomicU32::new(0);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -184,6 +185,9 @@ impl Vehicle {
 
     /// Primary movement and logic update per frame.
     pub fn update(&mut self, all_vehicles: &[Vehicle], dt: Duration) {
+        let initial_x = self.x;
+        let initial_y = self.y;
+
         // 1. Update time in system
         self.time_in_system += dt;
 
@@ -193,6 +197,13 @@ impl Vehicle {
         let distance_moved_f32 = speed_px_per_sec * dt.as_secs_f32();
         let distance_moved = distance_moved_f32.round() as i32;
         // let distance_moved = distance_moved.round() as i32; // Round to nearest pixel for SDL
+
+        println!("🔍 Vehicle {} movement calculation:", self.id);
+        println!("   velocity: {}, dt: {:?}", self.current_velocity, dt);
+        println!(
+            "   speed_px_per_sec: {}, distance_moved_f32: {}, distance_moved: {}",
+            speed_px_per_sec, distance_moved_f32, distance_moved
+        );
 
         // 3. Detect intersection  entry/exit(must run BEFORE movement and turning)
         if !self.has_turned && !self.in_intersection {
@@ -207,7 +218,7 @@ impl Vehicle {
         }
 
         // 5. Safety check and movement (reduce frames checked)
-        if self.is_safe_to_move(all_vehicles, dt, 20) {
+        /*   if self.is_safe_to_move(all_vehicles, dt, 20) {
             // 5. Apply movement
             match self.direction {
                 Direction::North => self.y -= distance_moved,
@@ -215,7 +226,52 @@ impl Vehicle {
                 Direction::East => self.x += distance_moved,
                 Direction::West => self.x -= distance_moved,
             }
+        } */
+
+        // 5. Safety check
+        let can_move = self.is_safe_to_move(all_vehicles, dt, 20);
+        println!("   can_move: {}", can_move);
+
+        if !can_move {
+            println!("🔴 Vehicle {} BLOCKED by safety check:", self.id);
+            let potential_collisions = self.get_potential_collision_vehicles(all_vehicles);
+            println!(
+                "   Potential collision vehicles: {}",
+                potential_collisions.len()
+            );
+            for other in &potential_collisions {
+                if other.id != self.id && self.will_collide(other, dt, 20) {
+                    println!(
+                        "   -> Collision with vehicle {} at ({}, {})",
+                        other.id, other.x, other.y
+                    );
+                }
+            }
         }
+
+        // 6. Apply movement
+        if can_move {
+            println!(
+                "✅ Vehicle {} moving {} pixels in direction {:?}",
+                self.id, distance_moved, self.direction
+            );
+            match self.direction {
+                Direction::North => self.y -= distance_moved,
+                Direction::South => self.y += distance_moved,
+                Direction::East => self.x += distance_moved,
+                Direction::West => self.x -= distance_moved,
+            }
+        }
+
+        // 7. Final check
+        let actually_moved = self.x != initial_x || self.y != initial_y;
+        if !actually_moved && self.current_velocity > 0 && can_move && distance_moved > 0 {
+            println!(
+                "🚨 CRITICAL BUG: Vehicle {} should have moved but didn't!",
+                self.id
+            );
+        }
+
         // check intersection for straight again, need to check becase straight will never turn,
         // and once in intersection will never be set back to false
         if self.route == Route::Straight && self.in_intersection {
@@ -637,7 +693,7 @@ impl Vehicle {
     }
 
     /// method to check if a vehicle is still on screen
-    pub fn is_on_screen(&self) -> bool {
+    /*  pub fn is_on_screen(&self) -> bool {
         let rect = self.get_rect();
         // Allow vehicle to fully leave the screen
         match self.direction() {
@@ -646,6 +702,18 @@ impl Vehicle {
             Direction::East => rect.x() < 850,
             Direction::West => rect.x() > -50,
         }
+    } */
+
+    pub fn is_on_screen(&self) -> bool {
+        let rect = self.get_rect();
+
+        let margin_x = self.w as i32; // vehicle width
+        let margin_y = self.h as i32; // vehicle height
+
+        rect.x() > -margin_x                              // Not too far left
+        && rect.x() < SCREEN_WIDTH as i32 + margin_x    // Not too far right  
+        && rect.y() > -margin_y                  // Not too far up
+         && rect.y() < SCREEN_HEIGHT as i32 + margin_y // Not too far down
     }
 
     pub fn gen_random_route(rng: &mut impl Rng) -> Route {
@@ -723,7 +791,7 @@ impl Vehicle {
 
             // Straight can collide with:
             // 1. Other straight from perpendicular directions
-            // 2. Left turns from perpendicular directions
+            // 2. Left turns from perpendicular directions (but NOT same final direction)
             Route::Straight => all_vehicles
                 .iter()
                 .filter(|v| {
@@ -743,7 +811,16 @@ impl Vehicle {
 
                     match v.route {
                         Route::Straight => true, // Straight from perpendicular direction can collide
-                        Route::Left => true, // Left turn from perpendicular direction can collide
+                        Route::Left => {
+                            // **LANE-AWARE COLLISION**: Left turns that end in same direction as straight should NOT collide
+                            // They use different lanes (left turn = inner lane, straight = outer lane)
+                            let left_turn_end_direction = v.start_direction.turn(Route::Left);
+                            if left_turn_end_direction == self.start_direction {
+                                // Left turn ends in same direction as my straight route = different lanes, no collision
+                                return false;
+                            }
+                            true // Other left turns can still collide
+                        }
                         Route::Right => false, // Right turns use outer path, no collision
                     }
                 })

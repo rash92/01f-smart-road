@@ -1,4 +1,5 @@
 pub const SCREEN_WIDTH: u32 = 900;
+pub const SCREEN_HEIGHT: u32 = 900;
 pub const SCREEN_RIGHT_X: i32 = 900;
 pub const SCREEN_BOTTOM_Y: i32 = 900;
 
