@@ -5,8 +5,6 @@ use sdl2::render::Canvas;
 use sdl2::render::Texture;
 use sdl2::video::Window;
 use std::time::{Duration, Instant};
-use std::sync::atomic::{AtomicU32, Ordering};
-static NEXT_VEHICLE_ID: AtomicU32 = AtomicU32::new(0);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Direction {
@@ -25,27 +23,19 @@ pub enum Route {
 
 // TODO: not yet used
 #[allow(dead_code)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 #[repr(i32)] // Store as i32 for easy velocity math
 pub enum VelocityTier {
-    Slow = 3,
-    Medium = 5,
-    Fast = 7,
+    Slow = 1,   // Was 3. Now 1 px/frame
+    Medium = 2, // Was 4. Now 2 px/frame (the new default)
+    Fast = 5,   // Was 5. Now 5 px/frame (the "exiting" speed)
 }
 
 #[derive(Clone)]
 pub struct Vehicle {
-    // pub rect: Rect,
-    pub x: f32,
-    pub y: f32,
-    pub w: u32,
-    pub h: u32,
-    pub id: u32, // a unique ID for tracking
-
+    pub rect: Rect,
     pub direction: Direction,
-    // pub current_velocity: VelocityTier,
-    pub current_velocity: i32, // Use i32 for 1/7th logic
-    pub cruising_speed: i32, // This is the speed set at spawn
+    pub current_velocity: VelocityTier,
     route: Route,
     pub has_turned: bool,
     pub in_intersection: bool,
@@ -57,7 +47,7 @@ pub struct Vehicle {
 }
 
 impl Vehicle {
-    pub fn new(direction: Direction, route: Route, speed: i32) -> Self {
+    pub fn new(direction: Direction, route: Route) -> Self {
         // Determine starting position and dimensions (AVs are 20/40 wide/heigh)
         let off_screen: i32 = -(VEHICLE_MAX as i32);
         let lane = LANE_WIDTH as i32;
@@ -135,19 +125,13 @@ impl Vehicle {
             ), // Right lane
         };
 
-        // All AVs start at the FASTEST speed
-        // let initial_velocity_tier = VelocityTier::Fast; // [src: 257]
-        // let initial_velocity = initial_velocity_tier as i32; // e.g., 7
+        // All AVs start at the MEDIUM (default) speed unless slowed by traffic ahead
+        let initial_velocity = VelocityTier::Medium; // Was Slow
 
         Vehicle {
-            x: x as f32,
-            y: y as f32,
-            w,
-            h,
-            id: NEXT_VEHICLE_ID.fetch_add(1, Ordering::SeqCst),
+            rect: Rect::new(x, y, w, h),
             direction,
-            current_velocity: speed,
-            cruising_speed: speed,
+            current_velocity: initial_velocity,
             route,
             has_turned: false,
             in_intersection: false,
@@ -158,50 +142,48 @@ impl Vehicle {
     }
 
     pub fn can_spawn(
-        vehicles: &[Vehicle],
-        direction: Direction,
-        route: Route,
-        current_instant: Instant,
-        last_spawn: Option<Instant>,
-    ) -> bool {
-        const MIN_SPAWN_INTERVAL: Duration = Duration::from_millis(240);
+     vehicles: &[Vehicle],
+     direction: Direction,
+     route: Route,
+     _current_instant: Instant, // Parameter no longer needed for time check
+     _last_spawn: Option<Instant>, // Parameter no longer needed for time check
+ ) -> bool {
+     // REMOVED Time check:
+     // const MIN_SPAWN_INTERVAL: Duration = Duration::from_millis(120); // roughly 7 frames between each vehicle spawn
+     // if let Some(last) = last_spawn {
+     //     if current_instant.duration_since(last) < MIN_SPAWN_INTERVAL {
+     //         return false;
+     //     }
+     // }
 
-        // Time check
-        if let Some(last) = last_spawn {
-            if current_instant.duration_since(last) < MIN_SPAWN_INTERVAL {
-                return false;
-            }
-        }
+     // Lane-aware distance check (KEEP THIS)
+     for v in vehicles
+         .iter()
+         .filter(|v| v.direction == direction && v.route == route)
+     {
+         let distance = match direction {
+             Direction::North => SCREEN_BOTTOM_Y - v.rect.y(),
+             Direction::South => v.rect.y() - -(VEHICLE_MAX as i32),
+             Direction::East => v.rect.x() - -(VEHICLE_MAX as i32),
+             Direction::West => SCREEN_RIGHT_X - v.rect.x(),
+         };
 
-        // Lane-aware distance check
-        for v in vehicles
-            .iter()
-            .filter(|v| v.direction == direction && v.route == route)
-        {
-            let distance = match direction {
-                Direction::North => SCREEN_BOTTOM_Y - v.y.round() as i32,
-                Direction::South => v.y.round() as i32 - -(VEHICLE_MAX as i32),
-                Direction::East => v.x.round() as i32 - -(VEHICLE_MAX as i32),
-                Direction::West => SCREEN_RIGHT_X - v.x.round() as i32,
-            };
-
-            if distance < SAFE_DISTANCE + VEHICLE_MAX as i32 {
-                return false;
-            }
-        }
-        true
-    }
+         if distance < SAFE_DISTANCE + VEHICLE_MAX as i32 {
+             return false;
+         }
+     }
+     true // Only distance prevents spawning now
+ }
 
     /// Primary movement and logic update per frame.
     pub fn update(&mut self, dt: Duration) {
-        // 1. Update time in system
+        // 1. Update time in system (still useful for stats)
         self.time_in_system += dt;
 
-        // 2. Calculate movement distance (pixels = speed * time)
-        // Cast VelocityTier (i32) to f32 for multiplication
-        let speed_px_per_sec = self.current_velocity as i32 as f32 * 60.0;
-        let distance_moved = speed_px_per_sec * dt.as_secs_f32();
-        // let distance_moved = distance_moved.round() as i32; // Round to nearest pixel for SDL
+        // 2. Calculate movement distance (pixels = speed_px_per_frame)
+        // We now use the direct integer pixel-per-frame value, ignoring dt for movement.
+        // This makes movement deterministic based on the frame rate.
+        let distance_moved = self.current_velocity as i32;
 
         // 3. Detect intersection entry (must run BEFORE movement and turning)
         if !self.in_intersection {
@@ -215,41 +197,25 @@ impl Vehicle {
 
         // 5. Apply movement
         match self.direction {
-            Direction::North => self.y -= distance_moved,
-            Direction::South => self.y += distance_moved,
-            Direction::East => self.x += distance_moved,
-            Direction::West => self.x -= distance_moved,
+            Direction::North => self.rect.offset(0, -distance_moved),
+            Direction::South => self.rect.offset(0, distance_moved),
+            Direction::East => self.rect.offset(distance_moved, 0),
+            Direction::West => self.rect.offset(-distance_moved, 0),
         }
     }
 
     /// Checks if the vehicle has crossed the intersection start boundary.
     fn check_intersection_entry(&mut self) {
         let entry_detected = match self.direction {
-            Direction::North => self.y <= ROAD_END_Y as f32,
-            Direction::South => self.y + self.h as f32 >= ROAD_START_Y as f32,
-            Direction::East => self.x + self.w as f32 >= ROAD_START_X as f32,
-            Direction::West => self.x <= ROAD_END_X as f32,
+            Direction::North => self.rect.y() <= ROAD_END_Y, // Top edge crosses Y=490
+            Direction::South => self.rect.y() + self.rect.height() as i32 >= ROAD_START_Y, // Bottom edge crosses Y=310
+            Direction::East => self.rect.x() + self.rect.width() as i32 >= ROAD_START_X, // Right edge crosses X=310
+            Direction::West => self.rect.x() <= ROAD_END_X, // Left edge crosses X=490
         };
 
         if entry_detected {
             self.in_intersection = true;
         }
-    }
-
-    /// Creates an SDL Rect from the vehicle's f32 position for rendering/collision
-    pub fn get_rect(&self) -> Rect {
-        Rect::new(self.x.round() as i32, self.y.round() as i32, self.w, self.h)
-    }
-
-    /// Gets the center point as f32
-    pub fn center_f32(&self) -> (f32, f32) {
-        (self.x + self.w as f32 / 2.0, self.y + self.h as f32 / 2.0)
-    }
-
-    //TODO: May want to check when it's exited the intersection as
-    //after that it's safe and no longer need to check for potential collisions
-    fn check_intersection_exit(&mut self){
-
     }
 
     /// Checks if the vehicle has reached its pre-calculated turning coordinate
@@ -316,15 +282,11 @@ impl Vehicle {
         let turn_region = Rect::new(turn_x - 5, turn_y - 5, 10, 10);
 
         // Check if car's center is in turn region
-        let center = self.get_rect().center();
+        let center = self.rect.center();
         if turn_region.contains_point(center) {
             // Snap center to exact lane center
-            // OLD: let (w, h) = (self.rect.width(), self.rect.height());
-            // OLD: self.rect = Rect::new(turn_x - (w as i32) / 2, turn_y - (h as i32) / 2, w, h);
-
-            // NEW:
-            self.x = (turn_x - (self.w as i32) / 2) as f32;
-            self.y = (turn_y - (self.h as i32) / 2) as f32;
+            let (w, h) = (self.rect.width(), self.rect.height());
+            self.rect = Rect::new(turn_x - (w as i32) / 2, turn_y - (h as i32) / 2, w, h);
 
             // Apply the turn (updates direction and swaps width/height if needed)
             self.apply_turn();
@@ -352,52 +314,100 @@ impl Vehicle {
         };
 
         // Swap width/height if we flipped between vertical <-> horizontal
-        let (w, h) = (self.w, self.h); // Read from struct fields
+        let (w, h) = (self.rect.width(), self.rect.height());
         if (w > h && matches!(self.direction, Direction::North | Direction::South))
             || (h > w && matches!(self.direction, Direction::East | Direction::West))
         {
-            // OLD: let center = self.rect.center();
-            // OLD: self.rect = Rect::new(center.x - (h as i32) / 2, center.y - (w as i32) / 2, h, w);
-
-            // NEW:
-            let (center_x, center_y) = self.center_f32();
-            self.x = center_x - (h as f32) / 2.0;
-            self.y = center_y - (w as f32) / 2.0;
-
-            // Swap w and h in the struct
-            std::mem::swap(&mut self.w, &mut self.h);
+            let center = self.rect.center();
+            self.rect = Rect::new(center.x - (h as i32) / 2, center.y - (w as i32) / 2, h, w);
         }
     }
 
     /// Calculates the remaining distance and time required to clear the intersection.
     /// Needs to be called by the SIM manager when the vehicle enters the intersection.
     // TODO: not yet used
-    #[allow(dead_code)]
+    // #[allow(dead_code)]
     pub fn calculate_exit_metrics(&mut self) {
         // Distance is calculated from the current leading edge to the intersection exit line.
         let distance_to_exit: f32 = match self.direction {
-            Direction::North => self.y - ROAD_START_Y as f32, // Distance from front (Y) to Y=310
+            Direction::North => self.rect.y() as f32 - ROAD_START_Y as f32, // Distance from front (Y) to Y=310
             Direction::South => {
-                ROAD_END_Y as f32 - (self.y + self.h as f32)
+                ROAD_END_Y as f32 - (self.rect.y() + self.rect.height() as i32) as f32
             } // Distance from back (Y+H) to Y=490
             Direction::East => {
-                ROAD_END_X as f32 - (self.x + self.w as f32)
+                ROAD_END_X as f32 - (self.rect.x() + self.rect.width() as i32) as f32
             } // Distance from back (X+W) to Y=490
-            Direction::West => self.x - ROAD_START_X as f32, // Distance from front (X) to X=310
+            Direction::West => self.rect.x() as f32 - ROAD_START_X as f32, // Distance from front (X) to X=310
         }
         .abs(); // Always a positive distance remaining
 
         self.distance_to_clear = distance_to_exit;
 
         // Time = Distance / Velocity
-        let velocity_fps = self.current_velocity as i32 as f32; // Velocity in pixels per frame
-        if velocity_fps > 0.0 {
-            let frames_needed = distance_to_exit / velocity_fps;
-            // Assuming 60 FPS update rate for conversion
-            self.time_to_clear = Duration::from_secs_f32(frames_needed / 60.0);
+        // let velocity_fps = self.current_velocity as i32 as f32; // Velocity in pixels per frame
+        let velocity_sec = self.velocity_in_px_per_sec(); // Use helper (pixels/sec)
+
+        if velocity_sec > 0.0 {
+            let seconds_needed = distance_to_exit / velocity_sec;
+            // Assuming 60 FPS update rate for conversion // <--- Comment no longer relevant
+            self.time_to_clear = Duration::from_secs_f32(seconds_needed); // <-- FIXED
         } else {
             self.time_to_clear = Duration::MAX;
         }
+    }
+
+    /// Calculates the distance (in pixels) from the leading edge of 'self'
+    /// to the leading edge of 'other_v'. Used for intra-lane safety.
+    pub fn get_distance_to_vehicle(&self, other_v: &Vehicle) -> i32 {
+        match self.direction {
+            // Self (Northbound, moving up) is behind other_v.
+            // Distance = other_v's bottom edge (ahead) - self's top edge (behind)
+            Direction::North => other_v.rect.y() + other_v.rect.height() as i32 - self.rect.y(),
+            
+            // Self (Southbound, moving down) is behind other_v.
+            // Distance = self's bottom edge (behind) - other_v's top edge (ahead)
+            Direction::South => self.rect.y() + self.rect.height() as i32 - other_v.rect.y(),
+            
+            // Self (Eastbound, moving right) is behind other_v.
+            // Distance = other_v's left edge (ahead) - self's right edge (behind)
+            Direction::East => other_v.rect.x() - (self.rect.x() + self.rect.width() as i32),
+            
+            // Self (Westbound, moving left) is behind other_v.
+            // Distance = self's left edge (behind) - other_v's right edge (ahead)
+            Direction::West => self.rect.x() - (other_v.rect.x() + other_v.rect.width() as i32),
+        }
+    }
+
+    // Needed for the inter-lane check
+    pub fn distance_to_enter_intersection(&self) -> f32 {
+        let leading_edge = match self.direction {
+            Direction::North => self.rect.y(),
+            Direction::South => self.rect.y() + self.rect.height() as i32,
+            Direction::East => self.rect.x() + self.rect.width() as i32,
+            Direction::West => self.rect.x(),
+        };
+        
+        // Intersection start is 300, end is 600 [cite: 156]
+        let intersection_start_line = match self.direction {
+            Direction::North => 600, // For Northbound, intersection starts at Y=600
+            Direction::South => 300, // For Southbound, intersection starts at Y=300
+            Direction::East => 300,  // For Eastbound, intersection starts at X=300
+            Direction::West => 600,  // For Westbound, intersection starts at X=600
+        };
+        
+        (leading_edge - intersection_start_line).abs() as f32
+    }
+
+    pub fn velocity_in_px_per_sec(&self) -> f32 {
+        // Current velocity (px/frame) * 60 frames/sec = px/sec [cite: 271]
+        // This calculation remains correct as long as the game is capped at 60fps
+        self.current_velocity as i32 as f32 * 60.0
+    }
+
+    // Simple check for vehicles that are close to the intersection but not yet committed
+    pub fn is_near_intersection(&self) -> bool {
+        // Arbitrary threshold: 10 pixels from the intersection line.
+        self.distance_to_enter_intersection() < 10.0
     }
 
     /// Public getter for direction
@@ -412,6 +422,11 @@ impl Vehicle {
         self.route
     }
 
+    /// Get a reference to the vehicle's rectangle
+    pub fn rect(&self) -> Rect {
+        self.rect
+    }
+
     pub fn draw(&self, canvas: &mut Canvas<Window>, texture: &Texture) {
         let sprite_rect = match self.direction {
             Direction::North => Rect::new(0, 0, 64, 64),
@@ -419,12 +434,12 @@ impl Vehicle {
             Direction::East => Rect::new(64, 0, 64, 64),
             Direction::West => Rect::new(192, 0, 64, 64),
         };
-        let _ = canvas.copy(texture, sprite_rect, self.get_rect());
+        let _ = canvas.copy(texture, sprite_rect, self.rect);
     }
 
     /// method to check if a vehicle is still on screen
     pub fn is_on_screen(&self) -> bool {
-        let rect = self.get_rect();
+        let rect = self.rect();
         // Allow vehicle to fully leave the screen
         match self.direction() {
             Direction::North => rect.y() > -50,
@@ -453,100 +468,5 @@ impl Vehicle {
             _ => unreachable!(),
         };
         random_dir
-    }
-
-    pub fn get_potential_collision_vehicles(&self, all_vehicles: Vec<Vehicle>) -> Vec<Vehicle>{
-        // get a vec of all the vehicles it might collide with, those going right are at no rist, straight has some risk, left has most risk
-        match self.route(){
-            Route::Left => match self.direction(){
-                Direction::East=>all_vehicles.into_iter().filter(|vehicle|
-                    vehicle.id != self.id &&
-                    vehicle.route() != Route::Right &&
-                    vehicle.direction() != Direction::East
-                ).collect::<Vec<Vehicle>>(),
-                Direction::West=>all_vehicles.into_iter().filter(|vehicle|
-                    vehicle.id != self.id &&
-                    vehicle.route() != Route::Right &&
-                    vehicle.direction() != Direction::West
-                ).collect::<Vec<Vehicle>>(),
-                Direction::North=>all_vehicles.into_iter().filter(|vehicle|
-                    vehicle.id != self.id &&
-                    vehicle.route() != Route::Right &&
-                    vehicle.direction() != Direction::North
-                ).collect::<Vec<Vehicle>>(),
-                Direction::South=>all_vehicles.into_iter().filter(|vehicle|
-                    vehicle.id != self.id &&
-                    vehicle.route() != Route::Right &&
-                    vehicle.direction() != Direction::South
-                ).collect::<Vec<Vehicle>>(),
-            },
-            Route::Straight => match self.direction(){
-                Direction::East=> all_vehicles.into_iter().filter(|vehicle| vehicle.id != self.id && (
-                    vehicle.route() == Route::Left &&
-                    (vehicle.direction() == Direction::North || vehicle.direction() ==  Direction::West) ||
-                    vehicle.route() == Route::Straight &&
-                    (vehicle.direction() == Direction::North || vehicle.direction() == Direction::South)
-                )).collect::<Vec<Vehicle>>(),
-                Direction::West=>all_vehicles.into_iter().filter(|vehicle| vehicle.id != self.id && (
-                    vehicle.route() == Route::Left &&
-                    (vehicle.direction() == Direction::South || vehicle.direction() ==  Direction::East) ||
-                    vehicle.route() == Route::Straight &&
-                    (vehicle.direction() == Direction::North || vehicle.direction() == Direction::South)
-                )).collect::<Vec<Vehicle>>(),
-                Direction::North => all_vehicles.into_iter().filter(|vehicle| vehicle.id != self.id && (
-                    vehicle.route() == Route::Left &&
-                    (vehicle.direction() == Direction::West || vehicle.direction() ==  Direction::South) ||
-                    vehicle.route() == Route::Straight &&
-                    (vehicle.direction() == Direction::East || vehicle.direction() == Direction::West)
-                )).collect::<Vec<Vehicle>>(),
-                Direction::South=>all_vehicles.into_iter().filter(|vehicle| vehicle.id != self.id && (
-                    vehicle.route() == Route::Left &&
-                    (vehicle.direction() == Direction::East || vehicle.direction() ==  Direction::North) ||
-                    vehicle.route() == Route::Straight &&
-                    (vehicle.direction() == Direction::East || vehicle.direction() == Direction::West)
-                )).collect::<Vec<Vehicle>>(),
-            },
-            Route::Right => vec![],
-        }
-
-    }
-
-    pub fn will_collide(&self, other: &Vehicle, dt: Duration) -> bool {
-        // println!("checking {:?} against {:?}, are they the same? {}", self.rect, other.rect, self.rect == other.rect);
-        if self.id == other.id{
-            return false
-        }
-        for (x,y,t) in other.get_trajectory(other.current_velocity, dt) {
-            for (own_x, own_y, own_t) in self.get_trajectory(self.current_velocity, dt){
-                // this won't work as it is, need to have leeway for size of car and safe distance,
-                // currently only checks of overlap at exactly same time
-                // and only checks for cars going straight (doesn't take into account turning)
-                if own_x + self.w as i32 >= x && own_x <= x + other.w as i32 && own_y + self.h as i32 >= y && own_y <= y + other.h as i32  && own_t == t {
-                return true
-                }
-            }
-        };
-        return false
-    }
-
-    // calculate where the car will be in future at a given speed, can decide how many steps to calculate
-    // currently returning x and y coords from rect and the time in future that this position will be, last bit may be unnecessary
-    pub fn get_trajectory(&self, velocity: i32, dt:Duration) -> Vec<(i32,i32,i32)>{
-        //can decide how many steps to calculate, or make it a parameter. possible can get all positions but then would break/ be infinite if car is ever not moving.
-        let frames = 3;
-
-        //currently not taking into account turning. Cars should assume everyone is going straight,
-        //and those turning should make sure it's safe to do so before turning.
-        let distance_per_frame = (velocity as i32 as f32 * 60.0 * dt.as_secs_f32()).round() as i32;
-        match self.direction(){
-            Direction::East => (1..frames).map(|frame| (self.x.round() as i32 + distance_per_frame*frame, self.y.round() as i32, frame )).collect::<Vec<(i32,i32,i32)>>(),
-            Direction::West => (1..frames).map(|frame| (self.x.round() as i32 - distance_per_frame*frames, self.y.round() as i32, frame)).collect::<Vec<(i32,i32,i32)>>(),
-            Direction::North => (1..frames).map(|frame| (self.x.round() as i32, self.y.round() as i32 - distance_per_frame*frames, frame)).collect::<Vec<(i32,i32,i32)>>(),
-            Direction::South => (1..frames).map(|frame| (self.x.round() as i32, self.y.round() as i32 + distance_per_frame*frames, frame)).collect::<Vec<(i32,i32,i32)>>(),
-        }
-    }
-
-    pub fn is_safe_to_move(&self, all_vehicles: Vec<Vehicle>, dt: Duration) -> bool {
-        !self.get_potential_collision_vehicles(all_vehicles).iter().any(|vehicle| self.will_collide(vehicle, dt))
     }
 }

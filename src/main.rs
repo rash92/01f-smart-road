@@ -3,6 +3,7 @@ mod stats;
 mod vehicle;
 mod smart_intersection;
 
+use rand::Rng; // Added this import
 use sdl2::event::Event;
 use sdl2::image::{self, InitFlag, LoadTexture};
 use sdl2::keyboard::Keycode;
@@ -13,11 +14,12 @@ use std::time::{Duration, Instant};
 use constants::*;
 use stats::{display_statistics, display_stats_overlay};
 use vehicle::{Direction, Route, Vehicle, VelocityTier};
-use smart_intersection::SmartIntersectionManager;
+use smart_intersection::SmartIntersection;
 
 // TODO: Collision Avoidance(smart_intersection.rs), Animation impliment
 fn main() -> Result<(), String> {
-    let mut rng = rand::rng();
+    let mut rng = rand::thread_rng(); // Changed this from rand::rng()
+    let sim_manager = SmartIntersection::new();
 
     // Initialize SDL2 context and video subsystem
     let sdl_context = sdl2::init()?;
@@ -29,6 +31,8 @@ fn main() -> Result<(), String> {
 
     //Initialize images
     let _image_context = image::init(InitFlag::PNG);
+
+    let mut frame_counter: u64 = 0; // ADD frame counter
 
     // Create window and canvas
     let window = video_subsystem
@@ -52,7 +56,8 @@ fn main() -> Result<(), String> {
     let texture_road = texture_creator.load_texture("assets/background.png")?;
 
     let mut vehicles = Vec::new();
-    let mut sim = SmartIntersectionManager::new();
+    let mut spawn_queues: HashMap<(Direction, Route), u32> = HashMap::new();
+    const MAX_SPAWN_QUEUE: u32 = 4;
 
     // Stats and Control variables
     let mut max_velocity_achieved = 0;
@@ -61,7 +66,6 @@ fn main() -> Result<(), String> {
     let mut min_clearance_time = Duration::from_secs(999);
     let mut vehicles_cleared_count = 0;
 
-    // TODO: close_calls_count Not Calculated yet: This variable is initialized to 0 but is never incremented. The SIM algorithm must detect and count safety distance violations to fulfill the statistics requirement.
     let close_calls_count = 0;
     let mut auto_spawn = false;
 
@@ -109,85 +113,106 @@ fn main() -> Result<(), String> {
                         _ => None,
                     };
 
-                    // If a valid direction key was pressed, try to spawn a vehicle (only when not paused)
-                    if !paused {
-                        if let Some(dir) = direction {
+                    // If a valid direction key was pressed, try to queue a vehicle spawn
+                    if let Some(dir) = direction {
+                        // Step 1: Check total queue size BEFORE adding
+                        let total_queued: u32 = spawn_queues.values().sum(); // Calculate current total
+
+                        if total_queued < MAX_SPAWN_QUEUE { // Use the constant defined earlier (which is 4)
+                            // Step 2: choose route/lane
                             let route = Vehicle::gen_random_route(&mut rng);
-                            
-                            if Vehicle::can_spawn(
-                                &vehicles,
-                                dir,
-                                route,
-                                current_instant,
-                                last_spawn.get(&(dir, route)).copied(),
-                            ) {
-                                // --- NEW SIM LOGIC ---
-                                // 1. Create a "ghost" car to test with
-                                let ghost = Vehicle::new(dir, route, VelocityTier::Fast as i32);
-                                
-                                // 2. Ask the SIM for a safe cruising speed
-                                if let Some(safe_speed) = sim.find_safe_spawn_speed(&ghost, &vehicles) {
-                                    // 3. Spawn the *real* vehicle with that safe speed
-                                    let vehicle = Vehicle::new(dir, route, safe_speed);
-                                    vehicles.push(vehicle);
-                                    last_spawn.insert((dir, route), current_instant);
-                                }
-                                // else: No safe speed found, so we don't spawn a car.
-                            }
+
+                            // Step 3: Add to spawn queue for this specific lane/route
+                            let queue_count = spawn_queues.entry((dir, route)).or_insert(0);
+                            *queue_count += 1;
+                            // Note: We don't need the individual lane check anymore if the total is capped
+                            // if *queue_count < MAX_SPAWN_QUEUE {
+                            //     *queue_count += 1;
+                            // }
                         }
+                        // else: Total queue is full, key press is ignored
                     }
-                },
+                }
                 _ => {}
             }
         }
 
-        // --- AUTO-SPAWN LOGIC (MODIFIED) ---
-        if !paused
-            && auto_spawn
+        // Auto-Spawn Logic (using 'R' key)
+        if auto_spawn
             && current_instant.duration_since(last_auto_spawn) > Duration::from_millis(500)
         {
-            let dir = Vehicle::gen_random_direction(&mut rng);
-            let route = Vehicle::gen_random_route(&mut rng);
+            last_auto_spawn = current_instant; // Reset timer regardless of queue state
 
-            if Vehicle::can_spawn(
-                &vehicles,
-                dir,
-                route,
-                current_instant,
-                last_spawn.get(&(dir, route)).copied(),
-            ) {
-                // --- NEW SIM LOGIC ---
-                let ghost = Vehicle::new(dir, route, VelocityTier::Fast as i32);
-                if let Some(safe_speed) = sim.find_safe_spawn_speed(&ghost, &vehicles) {
-                    let vehicle = Vehicle::new(dir, route, safe_speed);
-                    vehicles.push(vehicle);
-                    last_spawn.insert((dir, route), current_instant);
-                    last_auto_spawn = current_instant; 
-                }
-                // else: No safe speed, don't spawn, but *do* update timer
-                // to prevent a rapid-fire spawn check loop.
-                last_auto_spawn = current_instant;
+            // ADD: Check total queue size BEFORE attempting to add
+            let total_queued: u32 = spawn_queues.values().sum();
+
+            if total_queued < MAX_SPAWN_QUEUE {
+                // 1. Pick random direction
+                let dir = Vehicle::gen_random_direction(&mut rng);
+                let route = Vehicle::gen_random_route(&mut rng);
+
+                // 2. Add to spawn queue for this specific lane/route
+                let queue_count = spawn_queues.entry((dir, route)).or_insert(0);
+                *queue_count += 1;
+                // Note: Individual lane check removed, total cap is sufficient
+                // if *queue_count < MAX_SPAWN_QUEUE {
+                //     *queue_count += 1;
+                // }
             }
+            // else: Total queue is full, auto-spawn attempt ignored for this cycle
         }
 
-
-        // --- LOGIC UPDATE (SIMPLIFIED) ---
+        // logic update
         if !paused {
-            
-            // 1. Determine target speeds (ONLY for same-lane safety)
-            let mut target_speeds: Vec<(u32, i32)> = Vec::new();
-            for vehicle in &vehicles {
-                // This function now ONLY handles tailgating.
-                let target_speed = sim.update_vehicle_speed(vehicle, &vehicles);
-                target_speeds.push((vehicle.id, target_speed));
+            // *** SPAWN QUEUE PROCESSING ***
+            // Check if it's a spawn tick (every 25 frames)
+            if frame_counter % 25 == 0 {
+                // Iterate over *a copy* of keys to avoid borrowing issues while modifying the map
+                let keys_to_process: Vec<_> = spawn_queues.keys().cloned().collect();
+
+                for key in keys_to_process {
+                    if let Some(count) = spawn_queues.get_mut(&key) {
+                        if *count > 0 {
+                            let (dir, route) = key;
+
+                            // Check if we can spawn (only distance check now)
+                            if Vehicle::can_spawn(
+                                &vehicles,
+                                dir,
+                                route,
+                                current_instant, // Pass instant, though can_spawn might not use it
+                                last_spawn.get(&key).copied(), // Pass last_spawn, though can_spawn might not use it
+                            ) {
+                                // If yes, spawn ONE vehicle
+                                let vehicle = Vehicle::new(dir, route);
+                                vehicles.push(vehicle);
+
+                                // Update the last_spawn time for this specific lane/route combo
+                                // (Still useful for tracking, even if not used in can_spawn)
+                                last_spawn.insert(key, current_instant);
+
+                                // Decrement the queue count
+                                *count -= 1;
+
+                                // *** Ensure only ONE spawn per tick ***
+                                break; // Exit the loop after spawning one vehicle
+                            }
+                            // If can_spawn is false, we just wait. The vehicle stays in the queue.
+                        }
+                    }
+                }
+                // Clean up empty queue entries (optional, but good practice)
+                spawn_queues.retain(|_, count| *count > 0);
             }
 
-            // 2. Apply target speeds and update physics
+            // STEP 0: Run the Smart Intersection Manager (SIM)
+            // The SIM adjusts the current_velocity of vehicles to avoid collisions.
+            sim_manager.update_vehicle_speeds(&mut vehicles);
+
+            // STEP 1: Apply physics movement and update stats
+            // NOTE: Without the SIM manager, vehicles move at their default speed
             for vehicle in vehicles.iter_mut() {
-                if let Some((_, speed)) = target_speeds.iter().find(|(id, _)| *id == vehicle.id) {
-                    vehicle.current_velocity = *speed;
-                }
-                
+                // Vehicle movement is now based on its current velocity
                 vehicle.update(dt);
 
                 let speed = vehicle.current_velocity as i32;
@@ -215,7 +240,7 @@ fn main() -> Result<(), String> {
                 }
             });
         }
-
+        
         // Drawing
         // Update FPS estimate
         let inst_fps = 1.0 / dt.as_secs_f32();
@@ -243,10 +268,13 @@ fn main() -> Result<(), String> {
 
         // === Stats Text Rendering (update every 500ms) ===
         if current_instant.duration_since(last_text_update) > Duration::from_millis(500) {
+            let total_queued: u32 = spawn_queues.values().sum();
+            
             let stats_text = format!(
-                "FPS: {:.1}\nVehicles: {}\nCleared: {}\nAuto-Spawn: {}\nStatus: {}",
+                "FPS: {:.1}\nVehicles: {}\nQueued: {}\nCleared: {}\nAuto-Spawn: {}\nStatus: {}",
                 fps_smoothed,
                 vehicles.len(),
+                total_queued,
                 vehicles_cleared_count,
                 if auto_spawn { "ON" } else { "OFF" },
                 if paused { "PAUSED" } else { "RUNNING" }
@@ -278,6 +306,8 @@ fn main() -> Result<(), String> {
         if frame_time < Duration::from_millis(1000 / 60) {
             std::thread::sleep(Duration::from_millis(1000 / 60) - frame_time);
         }
+
+        frame_counter += 1; // INCREMENT frame counter at the end of the loop
     }
 
     // --- Simulation Exit: Display Statistics Overlay ---
@@ -306,3 +336,4 @@ fn main() -> Result<(), String> {
 
     Ok(())
 }
+
