@@ -3,7 +3,6 @@ mod stats;
 mod vehicle;
 mod smart_intersection;
 
-use rand::Rng; // Added this import
 use sdl2::event::Event;
 use sdl2::image::{self, InitFlag, LoadTexture};
 use sdl2::keyboard::Keycode;
@@ -19,7 +18,7 @@ use smart_intersection::SmartIntersection;
 // TODO: Collision Avoidance(smart_intersection.rs), Animation impliment
 fn main() -> Result<(), String> {
     let mut rng = rand::thread_rng(); // Changed this from rand::rng()
-    let sim_manager = SmartIntersection::new();
+    let mut sim_manager = SmartIntersection::new();
 
     // Initialize SDL2 context and video subsystem
     let sdl_context = sdl2::init()?;
@@ -96,39 +95,91 @@ fn main() -> Result<(), String> {
                     keycode: Some(keycode),
                     ..
                 } => {
-                    let direction = match keycode {
-                        Keycode::Up => Some(Direction::North),
-                        Keycode::Down => Some(Direction::South),
-                        Keycode::Left => Some(Direction::West),
-                        Keycode::Right => Some(Direction::East),
+                    // We now check for a specific spawn request (key), not just a direction
+                    let mut spawn_request: Option<(Direction, Route)> = None;
+
+                    match keycode {
+                        // --- Arrow keys (random route from a direction) ---
+                        Keycode::Up => {
+                            spawn_request =
+                                Some((Direction::North, Vehicle::gen_random_route(&mut rng)));
+                        }
+                        Keycode::Down => {
+                            spawn_request =
+                                Some((Direction::South, Vehicle::gen_random_route(&mut rng)));
+                        }
+                        Keycode::Right => {
+                            spawn_request =
+                                Some((Direction::East, Vehicle::gen_random_route(&mut rng)));
+                        }
+                        Keycode::Left => {
+                            spawn_request =
+                                Some((Direction::West, Vehicle::gen_random_route(&mut rng)));
+                        }
+
+                        // --- Specific lane keys (1-3: Northbound) ---
+                        Keycode::Num1 => {
+                            spawn_request = Some((Direction::North, Route::Left));
+                        }
+                        Keycode::Num2 => {
+                            spawn_request = Some((Direction::North, Route::Straight));
+                        }
+                        Keycode::Num3 => {
+                            spawn_request = Some((Direction::North, Route::Right));
+                        }
+
+                        // --- Specific lane keys (4-6: Southbound) ---
+                        Keycode::Num4 => {
+                            spawn_request = Some((Direction::South, Route::Left));
+                        }
+                        Keycode::Num5 => {
+                            spawn_request = Some((Direction::South, Route::Straight));
+                        }
+                        Keycode::Num6 => {
+                            spawn_request = Some((Direction::South, Route::Right));
+                        }
+
+                        // --- Specific lane keys (7-9: Eastbound) ---
+                        Keycode::Num7 => {
+                            spawn_request = Some((Direction::East, Route::Left));
+                        }
+                        Keycode::Num8 => {
+                            spawn_request = Some((Direction::East, Route::Straight));
+                        }
+                        Keycode::Num9 => {
+                            spawn_request = Some((Direction::East, Route::Right));
+                        }
+
+                        // --- Specific lane keys (0, -, =: Westbound) ---
+                        Keycode::Num0 => {
+                            spawn_request = Some((Direction::West, Route::Left));
+                        }
+                        Keycode::Minus => {
+                            spawn_request = Some((Direction::West, Route::Straight));
+                        }
+                        Keycode::Equals => {
+                            spawn_request = Some((Direction::West, Route::Right));
+                        }
+
+                        // --- Other control keys ---
                         Keycode::R => {
                             auto_spawn = !auto_spawn;
-                            None
-                        } // Toggle auto-spawn
+                        }
                         Keycode::Space => {
                             paused = !paused;
-                            None
-                        } // Toggle pause
+                        }
                         Keycode::Escape => break 'running, // Exit and show stats
-                        _ => None,
+                        _ => {}
                     };
 
-                    // If a valid direction key was pressed, try to queue a vehicle spawn
-                    if let Some(dir) = direction {
-                        // Step 1: Check total queue size BEFORE adding
-                        let total_queued: u32 = spawn_queues.values().sum(); // Calculate current total
+                    // If a valid spawn request was made, try to queue it
+                    if let Some(key) = spawn_request {
+                        let total_queued: u32 = spawn_queues.values().sum();
 
-                        if total_queued < MAX_SPAWN_QUEUE { // Use the constant defined earlier (which is 4)
-                            // Step 2: choose route/lane
-                            let route = Vehicle::gen_random_route(&mut rng);
-
-                            // Step 3: Add to spawn queue for this specific lane/route
-                            let queue_count = spawn_queues.entry((dir, route)).or_insert(0);
+                        if total_queued < MAX_SPAWN_QUEUE {
+                            // Add to spawn queue for this specific lane/route
+                            let queue_count = spawn_queues.entry(key).or_insert(0);
                             *queue_count += 1;
-                            // Note: We don't need the individual lane check anymore if the total is capped
-                            // if *queue_count < MAX_SPAWN_QUEUE {
-                            //     *queue_count += 1;
-                            // }
                         }
                         // else: Total queue is full, key press is ignored
                     }

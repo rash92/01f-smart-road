@@ -26,15 +26,17 @@ pub enum Route {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 #[repr(i32)] // Store as i32 for easy velocity math
 pub enum VelocityTier {
-    Slow = 1,   // Was 3. Now 1 px/frame
-    Medium = 2, // Was 4. Now 2 px/frame (the new default)
-    Fast = 5,   // Was 5. Now 5 px/frame (the "exiting" speed)
+    Stop = 0,   // Stop the vehicle
+    Slow = 1,   // 1 px/frame
+    Medium = 2, // 2 px/frame (default)
+    Fast = 5,   // 5 px/frame (exiting)
 }
 
 #[derive(Clone)]
 pub struct Vehicle {
     pub rect: Rect,
     pub direction: Direction,
+    pub original_direction: Direction,
     pub current_velocity: VelocityTier,
     route: Route,
     pub has_turned: bool,
@@ -131,6 +133,7 @@ impl Vehicle {
         Vehicle {
             rect: Rect::new(x, y, w, h),
             direction,
+            original_direction: direction,
             current_velocity: initial_velocity,
             route,
             has_turned: false,
@@ -141,48 +144,51 @@ impl Vehicle {
         }
     }
 
+    /// Public getter for original_direction
+    pub fn original_direction(&self) -> Direction { // <-- ADD THIS FUNCTION
+        self.original_direction
+    }
+
     pub fn can_spawn(
-     vehicles: &[Vehicle],
-     direction: Direction,
-     route: Route,
-     _current_instant: Instant, // Parameter no longer needed for time check
-     _last_spawn: Option<Instant>, // Parameter no longer needed for time check
- ) -> bool {
-     // REMOVED Time check:
-     // const MIN_SPAWN_INTERVAL: Duration = Duration::from_millis(120); // roughly 7 frames between each vehicle spawn
-     // if let Some(last) = last_spawn {
-     //     if current_instant.duration_since(last) < MIN_SPAWN_INTERVAL {
-     //         return false;
-     //     }
-     // }
+        vehicles: &[Vehicle],
+        direction: Direction,
+        route: Route,
+        _current_instant: Instant, // Parameter no longer needed for time check
+        _last_spawn: Option<Instant>, // Parameter no longer needed for time check
+    ) -> bool {
+        // REMOVED Time check:
+        // const MIN_SPAWN_INTERVAL: Duration = Duration::from_millis(120); // roughly 7 frames between each vehicle spawn
+        // if let Some(last) = last_spawn {
+        //     if current_instant.duration_since(last) < MIN_SPAWN_INTERVAL {
+        //         return false;
+        //     }
+        // }
 
-     // Lane-aware distance check (KEEP THIS)
-     for v in vehicles
-         .iter()
-         .filter(|v| v.direction == direction && v.route == route)
-     {
-         let distance = match direction {
-             Direction::North => SCREEN_BOTTOM_Y - v.rect.y(),
-             Direction::South => v.rect.y() - -(VEHICLE_MAX as i32),
-             Direction::East => v.rect.x() - -(VEHICLE_MAX as i32),
-             Direction::West => SCREEN_RIGHT_X - v.rect.x(),
-         };
+        // Lane-aware distance check (KEEP THIS)
+        for v in vehicles
+            .iter()
+            .filter(|v| v.direction == direction && v.route == route)
+        {
+            let distance = match direction {
+                Direction::North => SCREEN_BOTTOM_Y - v.rect.y(),
+                Direction::South => v.rect.y() - -(VEHICLE_MAX as i32),
+                Direction::East => v.rect.x() - -(VEHICLE_MAX as i32),
+                Direction::West => SCREEN_RIGHT_X - v.rect.x(),
+            };
 
-         if distance < SAFE_DISTANCE + VEHICLE_MAX as i32 {
-             return false;
-         }
-     }
-     true // Only distance prevents spawning now
- }
+            if distance < SAFE_DISTANCE + VEHICLE_MAX as i32 {
+                return false;
+            }
+        }
+        true // Only distance prevents spawning now
+    }
 
     /// Primary movement and logic update per frame.
-    pub fn update(&mut self, dt: Duration) {
+        pub fn update(&mut self, dt: Duration) {
         // 1. Update time in system (still useful for stats)
         self.time_in_system += dt;
 
         // 2. Calculate movement distance (pixels = speed_px_per_frame)
-        // We now use the direct integer pixel-per-frame value, ignoring dt for movement.
-        // This makes movement deterministic based on the frame rate.
         let distance_moved = self.current_velocity as i32;
 
         // 3. Detect intersection entry (must run BEFORE movement and turning)
@@ -196,6 +202,18 @@ impl Vehicle {
         }
 
         // 5. Apply movement
+        
+        // --- ADDED CHECK FOR STOP ---
+        // If told to Stop, we only apply movement if we are *already*
+        // inside the intersection (to avoid blocking entry).
+        // If we are *approaching* the intersection, this will
+        // effectively freeze the car just before the line.
+        if self.current_velocity == VelocityTier::Stop && !self.in_intersection {
+            // Do not move
+            return;
+        }
+        // --- END ADDED CHECK ---
+
         match self.direction {
             Direction::North => self.rect.offset(0, -distance_moved),
             Direction::South => self.rect.offset(0, distance_moved),
@@ -406,8 +424,8 @@ impl Vehicle {
 
     // Simple check for vehicles that are close to the intersection but not yet committed
     pub fn is_near_intersection(&self) -> bool {
-        // Arbitrary threshold: 10 pixels from the intersection line.
-        self.distance_to_enter_intersection() < 10.0
+        // Arbitrary threshold: 50 pixels from the intersection line.
+        self.distance_to_enter_intersection() < 50.0
     }
 
     /// Public getter for direction
@@ -468,5 +486,26 @@ impl Vehicle {
             _ => unreachable!(),
         };
         random_dir
+    }
+
+    pub fn has_cleared_intersection(&self) -> bool {
+        // Can't have cleared if it never entered
+        if !self.in_intersection {
+            return false;
+        }
+
+        match self.direction {
+            // Back of car (y + height) is above exit line (300)
+            Direction::North => self.rect.y() + self.rect.height() as i32 <= INTERSECTION_START,
+            
+            // Back of car (y) is below exit line (600)
+            Direction::South => self.rect.y() >= INTERSECTION_END,
+            
+            // Back of car (x) is past exit line (600)
+            Direction::East => self.rect.x() >= INTERSECTION_END,
+            
+            // Back of car (x + width) is before exit line (300)
+            Direction::West => self.rect.x() + self.rect.width() as i32 <= INTERSECTION_START,
+        }
     }
 }
