@@ -733,7 +733,7 @@ impl Vehicle {
                         Route::Left => {
                             if !self.has_turned {
                                 // I haven't turned yet
-                                if !v.has_turned && v.in_intersection {
+                                if !v.has_turned && (v.in_intersection || self.in_intersection) {
                                     match self.start_direction {
                                         Direction::North => {
                                             v.start_direction == Direction::East
