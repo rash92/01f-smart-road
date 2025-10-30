@@ -221,19 +221,19 @@ fn main() -> Result<(), String> {
             }
 
             // STEP 4: Cleanup and collect exit statistics
-            println!("\n=== CLEANUP DEBUG ===");
-            for vehicle in &vehicles {
+            // println!("\n=== CLEANUP DEBUG ===");
+            /* for vehicle in &vehicles {
                 let on_screen = vehicle.is_on_screen();
                 println!(
                     "Vehicle {} at ({}, {}) - is_on_screen(): {}",
                     vehicle.id, vehicle.x, vehicle.y, on_screen
                 );
-            }
+            } */
 
             vehicles.retain(|v| {
                 let keep_vehicle = v.is_on_screen();
                 if !keep_vehicle {
-                    println!("🗑️ REMOVING vehicle {} at ({}, {})", v.id, v.x, v.y);
+                    //println!("🗑️ REMOVING vehicle {} at ({}, {})", v.id, v.x, v.y);
                     // Collect exit statistics before removal
                     vehicles_cleared_count += 1;
                     let clearance_time = v.time_in_system;
@@ -251,8 +251,8 @@ fn main() -> Result<(), String> {
                 }
             });
 
-            println!("Vehicles after cleanup: {}", vehicles.len());
-            println!("========================\n");
+            /* println!("Vehicles after cleanup: {}", vehicles.len());
+            println!("========================\n"); */
 
             /* vehicles.retain(|v| {
                 if v.is_on_screen() {

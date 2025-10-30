@@ -217,7 +217,7 @@ impl Vehicle {
             self.check_and_apply_turn();
         }
 
-        // 5. Safety check and movement (reduce frames checked)
+        // 5. Safety check and movement (reduce frames checked), this work. only use those debug printing under it
         /*   if self.is_safe_to_move(all_vehicles, dt, 20) {
             // 5. Apply movement
             match self.direction {
@@ -232,6 +232,46 @@ impl Vehicle {
         let can_move = self.is_safe_to_move(all_vehicles, dt, 20);
         println!("   can_move: {}", can_move);
 
+        // TODO: debug only, maybe delete later: print potential collisions for ALL vehicles **
+        let potential_collisions = self.get_potential_collision_vehicles(all_vehicles);
+        println!(
+            "\n🔴 🔴 🔴 🔴 🚗 Potential collision vehicles for car Id: {}",
+            self.id
+        );
+        println!(
+            "   Position: ({}, {}), Route: {:?}, Direction: {:?} -> {:?}",
+            self.x, self.y, self.route, self.start_direction, self.direction
+        );
+        println!(
+            "   Total potential collision vehicles: {}",
+            potential_collisions.len()
+        );
+
+        if potential_collisions.is_empty() {
+            println!("   ✅ No potential collision vehicles");
+        } else {
+            for (i, other) in potential_collisions.iter().enumerate() {
+                let distance = {
+                    let dx = (self.x - other.x) as f32;
+                    let dy = (self.y - other.y) as f32;
+                    (dx * dx + dy * dy).sqrt()
+                };
+
+                println!(
+                    "   {}. Vehicle {} at ({}, {}) - Route: {:?}, Dir: {:?} -> {:?}, In Int: {}, Distance: {:.1}px",
+                    i + 1,
+                    other.id,
+                    other.x,
+                    other.y,
+                    other.route,
+                    other.start_direction,
+                    other.direction,
+                    other.in_intersection,
+                    distance
+                );
+            }
+        }
+
         if !can_move {
             println!("🔴 Vehicle {} BLOCKED by safety check:", self.id);
             let potential_collisions = self.get_potential_collision_vehicles(all_vehicles);
@@ -239,6 +279,22 @@ impl Vehicle {
                 "   Potential collision vehicles: {}",
                 potential_collisions.len()
             );
+
+            // **Print details of all potential collision vehicles**
+            println!("   📋 All potential collision vehicles:");
+            for other in &potential_collisions {
+                println!(
+                    "     -> Vehicle {} at ({}, {}) - Route: {:?}, Direction: {:?} -> {:?}, In Intersection: {}",
+                    other.id,
+                    other.x,
+                    other.y,
+                    other.route,
+                    other.start_direction,
+                    other.direction,
+                    other.in_intersection
+                );
+            }
+
             for other in &potential_collisions {
                 if other.id != self.id && self.will_collide(other, dt, 20) {
                     println!(
@@ -252,7 +308,7 @@ impl Vehicle {
         // 6. Apply movement
         if can_move {
             println!(
-                "✅ Vehicle {} moving {} pixels in direction {:?}",
+                "\n✅ Vehicle {} moving {} pixels in direction {:?}",
                 self.id, distance_moved, self.direction
             );
             match self.direction {
@@ -281,7 +337,7 @@ impl Vehicle {
 
     /// Checks if the vehicle has crossed the intersection start boundary.
     fn check_intersection_entry(&mut self) {
-        println!("\n=== Vehicle ID: {} Approaching Intersection ===", self.id);
+        /*  println!("\n=== Vehicle ID: {} Approaching Intersection ===", self.id);
         println!(
             "Route: {:?}, Start Dir: {:?}, Current Dir: {:?}, Pos: ({}, {}), Vel: {}, In Intersection : {}, Distance to Int: {}, , Has Turned : {}",
             self.route,
@@ -294,7 +350,7 @@ impl Vehicle {
             self.distance_to_intersection(),
             self.has_turned
         );
-        println!("==========================================\n");
+        println!("==========================================\n"); */
 
         let entry_detected = match self.direction {
             Direction::North => self.y <= ROAD_END_Y,
@@ -313,7 +369,7 @@ impl Vehicle {
             return;
         }
 
-        println!("\n=== Vehicle ID: {} Checking Exit ===", self.id);
+        /*  println!("\n=== Vehicle ID: {} Checking Exit ===", self.id);
         println!(
             "Route: {:?}, Start Dir: {:?}, Current Dir: {:?}, Pos: ({}, {}), Vel: {}, In Intersection: {}, Has Turned : {}",
             self.route,
@@ -324,7 +380,7 @@ impl Vehicle {
             self.current_velocity,
             self.in_intersection,
             self.has_turned
-        );
+        ); */
 
         let exit_detected = match self.direction {
             Direction::North => self.y + self.h as i32 <= ROAD_START_Y, // Back edge clears
@@ -343,22 +399,10 @@ impl Vehicle {
         Rect::new(self.x, self.y, self.w, self.h)
     }
 
-    /// Gets the center point as f32
-    // todo: maybe delete, not use
-    /*    pub fn center_f32(&self) -> (f32, f32) {
-        (self.x as f32 + self.w as f32 / 2.0, self.y as f32 + self.h as f32 / 2.0)
-    } */
-
     // Gets the center point as i32, not sure why we want f32 when pixels have to be ints anyway?
     pub fn center_i32(&self) -> (i32, i32) {
         (self.x + self.w as i32 / 2, self.y + self.h as i32 / 2)
     }
-
-    //TODO: May want to check when it's exited the intersection as
-    //after that it's safe and no longer need to check for potential collisions
-    // fn check_intersection_exit(&mut self){
-
-    // }
 
     /// Checks if the vehicle has reached its pre-calculated turning coordinate
     /// and applies the turn when its center passes the turn point.
@@ -377,62 +421,6 @@ impl Vehicle {
             self.apply_turn();
         }
     }
-    /// Add distance calculation method
-    /*  fn distance_to_intersection(&self) -> i32 {
-        let (vehicle_center_x, vehicle_center_y) = self.center_i32();
-
-        match self.direction {
-            Direction::North => (vehicle_center_y - CENTER_Y).max(0),
-            Direction::South => (CENTER_Y - vehicle_center_y).max(0),
-            Direction::East => (CENTER_X - vehicle_center_x).max(0),
-            Direction::West => (vehicle_center_x - CENTER_X).max(0),
-        }
-    } */
-
-    // Calculate distance from vehicle's front edge to intersection entry point
-    /* fn distance_to_intersection(&self) -> i32 {
-        // If already in intersection, return 0
-        if self.in_intersection {
-            return 0;
-        }
-
-        match self.direction {
-            Direction::North => {
-                // Front edge is at self.y, entry line is at ROAD_END_Y
-                // Only return positive distance if approaching
-                if self.y > ROAD_END_Y {
-                    self.y - ROAD_END_Y
-                } else {
-                    0 // Already at or past entry line
-                }
-            }
-            Direction::South => {
-                let front_edge = self.y + self.h as i32;
-                if front_edge < ROAD_START_Y {
-                    ROAD_START_Y - front_edge
-                } else {
-                    0 // Already at or past entry line
-                }
-            }
-            Direction::East => {
-                // Front edge is at self.x + self.w, entry line is at ROAD_START_X
-                let front_edge = self.x + self.w as i32;
-                if front_edge < ROAD_START_X {
-                    ROAD_START_X - front_edge
-                } else {
-                    0 // Already at or past entry line
-                }
-            }
-            Direction::West => {
-                // Front edge is at self.x, entry line is at ROAD_END_X
-                if self.x > ROAD_END_X {
-                    self.x - ROAD_END_X
-                } else {
-                    0 // Already at or past entry line
-                }
-            }
-        }
-    } */
 
     // Calculate distance from vehicle's front edge to intersection entry point
     fn distance_to_intersection(&self) -> i32 {
@@ -742,25 +730,107 @@ impl Vehicle {
 
                     // For left turns, check specific conflicting directions
                     match v.route {
-                        Route::Left => true, // Left turns from different directions can collide in center
+                        Route::Left => {
+                            if !self.has_turned {
+                                // I haven't turned yet
+                                if !v.has_turned && v.in_intersection {
+                                    match self.start_direction {
+                                        Direction::North => {
+                                            v.start_direction == Direction::East
+                                                || v.start_direction == Direction::West
+                                        }
+                                        Direction::South => {
+                                            v.start_direction == Direction::West
+                                                || v.start_direction == Direction::East
+                                        }
+                                        Direction::East => {
+                                            v.start_direction == Direction::North
+                                                || v.start_direction == Direction::South
+                                        }
+                                        Direction::West => {
+                                            v.start_direction == Direction::South
+                                                || v.start_direction == Direction::North
+                                        }
+                                    }
+                                } else {
+                                    false
+                                }
+                            } else {
+                                // I turned
+                                match self.start_direction {
+                                    Direction::North => {
+                                        v.start_direction == Direction::South
+                                            && !v.has_turned
+                                            && v.in_intersection
+                                    }
+                                    Direction::South => {
+                                        v.start_direction == Direction::North
+                                            && !v.has_turned
+                                            && v.in_intersection
+                                    }
+                                    Direction::East => {
+                                        v.start_direction == Direction::West
+                                            && !v.has_turned
+                                            && v.in_intersection
+                                    }
+                                    Direction::West => {
+                                        v.start_direction == Direction::East
+                                            && !v.has_turned
+                                            && v.in_intersection
+                                    }
+                                }
+                            }
+                            // Left turns from different directions can collide in center, but only before they turned
+                        }
                         Route::Straight => {
-                            // **FIXED**: Check if the OTHER vehicle's direction conflicts with our left turn
+                            // Only consider vehicles that are in or approaching the intersection
+                            if !v.in_intersection && !self.in_intersection {
+                                return false; // too far to collide yet
+                            }
+
+                            // The rect is the current drawing position (x, y, w, h)
+                            let rect = v.get_rect();
                             match self.start_direction {
-                                Direction::North => {
-                                    // North left turn crosses East and South straight traffic
-                                    matches!(v.start_direction, Direction::East | Direction::South)
+                                Direction::North =>
+                                // North left turn crosses East and South straight traffic, but be more precise
+                                {
+                                    if !self.has_turned {
+                                        v.start_direction == Direction::East
+                                            && (rect.x() + rect.width() as i32) < CENTER_X
+                                    } else {
+                                        v.start_direction == Direction::South
+                                            && (rect.y() + rect.height() as i32) < CENTER_Y
+                                    }
                                 }
-                                Direction::South => {
-                                    // South left turn crosses West and North straight traffic
-                                    matches!(v.start_direction, Direction::West | Direction::North)
+
+                                Direction::South =>
+                                // South left turn crosses West and North straight traffic
+                                {
+                                    if !self.has_turned {
+                                        v.start_direction == Direction::West && rect.x() > CENTER_X
+                                    } else {
+                                        v.start_direction == Direction::North && rect.y() > CENTER_Y
+                                    }
                                 }
-                                Direction::East => {
-                                    // East left turn crosses South and West straight traffic
-                                    matches!(v.start_direction, Direction::South | Direction::West)
+                                Direction::East =>
+                                // East left turn crosses South and West straight traffic
+                                {
+                                    if !self.has_turned {
+                                        v.start_direction == Direction::South
+                                            && (rect.y() + rect.height() as i32) < CENTER_Y
+                                    } else {
+                                        v.start_direction == Direction::West && rect.x() > CENTER_X
+                                    }
                                 }
-                                Direction::West => {
-                                    // West left turn crosses North and East straight traffic
-                                    matches!(v.start_direction, Direction::North | Direction::East)
+                                Direction::West =>
+                                // West left turn crosses North and East straight traffic
+                                {
+                                    if !self.has_turned {
+                                        v.start_direction == Direction::North && rect.y() > CENTER_Y
+                                    } else {
+                                        v.start_direction == Direction::East
+                                            && (rect.x() + rect.width() as i32) < CENTER_X
+                                    }
                                 }
                             }
                         }
@@ -784,22 +854,55 @@ impl Vehicle {
                         return false;
                     }
 
-                    // Don't collide with cars going opposite direction (other side of road)
-                    if v.start_direction == self.start_direction.opposite() {
+                    // Don't collide with cars going opposite direction (other side of road), only route left might collide
+                    if v.start_direction == self.start_direction.opposite()
+                        && v.route != Route::Left
+                    {
                         return false;
                     }
-
+                    // The rect is the current drawing position (x, y, w, h)
+                    let rect = v.get_rect();
                     match v.route {
-                        Route::Straight => true, // Straight from perpendicular direction can collide
+                        Route::Straight => match self.direction {
+                            Direction::North => {
+                                v.direction == Direction::West && rect.x() > ROAD_END_X
+                            }
+                            Direction::South => {
+                                v.direction == Direction::East
+                                    && (rect.x() + rect.width() as i32) < ROAD_START_X
+                            }
+                            Direction::East => {
+                                v.direction == Direction::North && rect.y() > ROAD_END_Y
+                            }
+                            Direction::West => {
+                                v.direction == Direction::South && rect.y() < ROAD_START_Y
+                            }
+                        }, // Straight from perpendicular direction can collide
                         Route::Left => {
                             // **LANE-AWARE COLLISION**: Left turns that end in same direction as straight should NOT collide
-                            // They use different lanes (left turn = inner lane, straight = outer lane)
-                            let left_turn_end_direction = v.start_direction.turn(Route::Left);
-                            if left_turn_end_direction == self.start_direction {
-                                // Left turn ends in same direction as my straight route = different lanes, no collision
-                                return false;
+                            if !v.has_turned {
+                                let rect = self.get_rect();
+                                match self.direction {
+                                    Direction::North => {
+                                        v.start_direction == Direction::West
+                                            && (rect.y() + rect.height() as i32) >= ROAD_START_Y
+                                    }
+                                    Direction::South => {
+                                        v.start_direction == Direction::East
+                                            && rect.y() <= ROAD_END_Y
+                                    }
+                                    Direction::East => {
+                                        v.start_direction == Direction::North
+                                            && rect.x() <= ROAD_END_X
+                                    }
+                                    Direction::West => {
+                                        v.start_direction == Direction::South
+                                            && (rect.x() + rect.width() as i32) >= ROAD_START_X
+                                    }
+                                }
+                            } else {
+                                false
                             }
-                            true // Other left turns can still collide
                         }
                         Route::Right => false, // Right turns use outer path, no collision
                     }

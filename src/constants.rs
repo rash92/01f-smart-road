@@ -29,8 +29,8 @@ pub const COLLISION_ZONE_END_GRID: i32 = 10;   // 10 * 50 = 500px (ends at 550px
 pub const COLLISION_ZONE_START_PX: i32 = COLLISION_ZONE_START_GRID * GRID_SIZE; // 350
 pub const COLLISION_ZONE_END_PX: i32 = (COLLISION_ZONE_END_GRID + 1) * GRID_SIZE; // 550
 
-pub const DEFAULT_VEHICLE_SPEED: i32 = 7; // From VelocityTier::Fast */
+pub const DEFAULT_VEHICLE_SPEED: i32 = 7; // From VelocityTier::Fast*/
 
-pub const MIN_VEHICLE_SPEED: i32 = 3; // From VelocityTier::Slow
+//pub const MIN_VEHICLE_SPEED: i32 = 3; // From VelocityTier::Slow
 
 pub const CLOSE_CALL_THRESHOLD: i32 = 60; // pixels
