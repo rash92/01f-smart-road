@@ -237,6 +237,16 @@ impl Vehicle {
             return; // Don't move at all
         }
 
+        // TODO remove later: only test if work
+        let r = all_vehicles
+            .iter()
+            .any(|other| self.is_collision_detected(other));
+
+        if r {
+            println!("🛑 Vehicle {} COLLISION DETECTED - STOPPING!", self.id);
+            return; // Don't move at all
+        }
+
         // 3. Detect intersection  entry/exit(must run BEFORE movement and turning)
         if !self.has_turned && !self.in_intersection {
             self.check_intersection_entry();
@@ -325,7 +335,6 @@ impl Vehicle {
                 }
             }
         }
-
         // 6. Apply movement
         self.move_the_car(dt, can_move);
 
@@ -1080,5 +1089,53 @@ impl Vehicle {
             return true;
         }
         false
+    }
+
+    // create a sensor box in fornt of the car
+    fn get_sensor_position(&self) -> (i32, i32) {
+        let sensor_size = VEHICLE_MIN as i32;
+        let mut x = self.x;
+        let mut y = self.y;
+
+        match self.direction {
+            Direction::North => {
+                // Place sensor one vehicle length ahead (Y position minus the sensor size)
+                y -= sensor_size;
+            }
+            Direction::South => {
+                // Place sensor after the car's bottom edge (self.y + self.h)
+                y += self.h as i32;
+            }
+            Direction::East => {
+                // Place sensor after the car's right edge (self.x + self.w)
+                x += self.w as i32;
+            }
+            Direction::West => {
+                // Place sensor one vehicle length ahead (X position minus the sensor size)
+                x -= sensor_size;
+            }
+        }
+        // Return the (X, Y) top-left corner of the sensor box
+        (x, y)
+    }
+
+    fn is_collision_detected(&self, other: &Vehicle) -> bool {
+        if self.id == other.id {
+            return false;
+        }
+        if self.route == Route::Right {
+            return false;
+        }
+        // define our sensor box
+        let (sx, sy) = self.get_sensor_position();
+
+        // The sensor box is a small square (50x50, based on the car size)
+        let sensor_rect = Rect::new(sx, sy, VEHICLE_MIN, VEHICLE_MIN);
+
+        // Define the Target Vehicle's Box (Rect2)
+        let other_rect = other.get_rect();
+
+        // If overlap, mean collide
+        sensor_rect.has_intersection(other_rect)
     }
 }
