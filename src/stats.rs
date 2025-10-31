@@ -8,11 +8,11 @@ use std::time::Duration;
 
 pub fn display_statistics(
     max_vehicles: usize,
-    max_vel: i32,
-    min_vel: i32,
+    max_vel: u32,
+    min_vel: u32,
     max_time: Duration,
     min_time: Duration,
-    close_calls: i32,
+    close_calls: u32,
 ) -> String {
     format!(
         "--- Simulation Statistics ---\n\
@@ -25,7 +25,7 @@ pub fn display_statistics(
         -----------------------------",
         max_vehicles,
         max_vel,
-        if min_vel > VelocityTier::Fast as i32 {
+        if min_vel > VelocityTier::Fast as u32 {
             0
         } else {
             min_vel
@@ -46,11 +46,11 @@ pub fn display_stats_overlay(
     texture_creator: &sdl2::render::TextureCreator<sdl2::video::WindowContext>,
     event_pump: &mut sdl2::EventPump,
     vehicles_cleared: usize,
-    max_vel: i32,
-    min_vel: i32,
+    max_vel: u32,
+    min_vel: u32,
     max_time: Duration,
     min_time: Duration,
-    close_calls: i32,
+    close_calls: u32,
 ) -> Result<(), String> {
     // Load fonts for different sizes (using regular weight for better readability)
     let ttf_context = sdl2::ttf::init().map_err(|e| e.to_string())?;
@@ -66,7 +66,7 @@ pub fn display_stats_overlay(
 
     // Format the stats text
     // let min_vel_display = if min_vel > VelocityTier::Fast as i32 { 0 } else { min_vel };
-    let min_vel_display = if min_vel == i32::MAX { 0 } else { min_vel };
+    let min_vel_display = if min_vel == u32::MAX { 0 } else { min_vel };
     let min_time_display = if min_time.as_secs() == 999 {
         0.0
     } else {

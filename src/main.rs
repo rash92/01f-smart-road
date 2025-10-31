@@ -12,7 +12,6 @@ use std::time::{Duration, Instant};
 
 use constants::*;
 use smart_intersection::SmartIntersectionManager;
-use stats::{display_statistics, display_stats_overlay};
 use vehicle::{Direction, Route, Vehicle, VelocityTier};
 
 // TODO: Collision Avoidance(smart_intersection.rs), Animation impliment
@@ -52,18 +51,12 @@ fn main() -> Result<(), String> {
     let texture_road = texture_creator.load_texture("assets/background.png")?;
 
     let mut vehicles = Vec::new();
-    let sim = SmartIntersectionManager::new();
+    let mut sim = SmartIntersectionManager::new();
 
     // Stats and Control variables
-    let mut max_velocity_achieved = 0;
     // let mut min_velocity_achieved = VelocityTier::Fast as i32 + 1;
-    let mut min_velocity_achieved = i32::MAX;
-    let mut max_clearance_time = Duration::ZERO;
-    let mut min_clearance_time = Duration::from_secs(999);
-    let mut vehicles_cleared_count = 0;
 
     // TODO: close_calls_count Not Calculated yet: This variable is initialized to 0 but is never incremented. The SIM algorithm must detect and count safety distance violations to fulfill the statistics requirement.
-    let mut close_calls_count = 0;
     let mut auto_spawn = false;
 
     let mut event_pump = sdl_context.event_pump()?;
@@ -74,7 +67,6 @@ fn main() -> Result<(), String> {
     let mut last_spawn: HashMap<(Direction, Route), Instant> = HashMap::new();
     let mut last_instant = Instant::now();
     let mut last_auto_spawn = Instant::now();
-
     let mut last_text_update = Instant::now();
     let mut stats_texture: Option<sdl2::render::Texture> = None;
     let target_frame_time = Duration::from_micros(16_666); // ~60 FPS
@@ -180,121 +172,10 @@ fn main() -> Result<(), String> {
             }
         }
 
-        // --- LOGIC UPDATE (IMPROVED) ---
+        // --- MAIN LOGIC UPDATE (smart_intersection manage the flow) ---
         if !paused {
-            // STEP 1: Smart Intersection Manager decides speeds
+            // Smart Intersection Manager handles everything
             sim.manage_intersection(&mut vehicles, dt);
-
-            // STEP 2: Update all vehicles with their assigned speeds
-            let all_vehicles_snapshot = vehicles.clone(); // Clone once for all vehicles
-
-            for vehicle in vehicles.iter_mut() {
-                // Update vehicle position and state
-                vehicle.update(&all_vehicles_snapshot, dt); // Changed from .clone() to &
-
-                // Track velocity statistics
-                max_velocity_achieved = max_velocity_achieved.max(vehicle.current_velocity);
-                min_velocity_achieved = min_velocity_achieved.min(vehicle.current_velocity);
-            }
-
-            // STEP 3: Detect close calls (safety distance violations)
-            let mut close_calls_this_frame = 0;
-
-            for i in 0..vehicles.len() {
-                for j in (i + 1)..vehicles.len() {
-                    if vehicles[i].is_close_call(&vehicles[j], CLOSE_CALL_THRESHOLD) {
-                        close_calls_this_frame += 1;
-                        close_calls_count += 1;
-                        println!(
-                            "Close call detected between vehicles {} and {}",
-                            vehicles[i].id, vehicles[j].id
-                        );
-                    }
-                }
-            }
-
-            if close_calls_this_frame > 0 {
-                println!(
-                    "Frame close calls: {}, Total: {}",
-                    close_calls_this_frame, close_calls_count
-                );
-            }
-
-            // STEP 4: Cleanup and collect exit statistics
-            // println!("\n=== CLEANUP DEBUG ===");
-            /* for vehicle in &vehicles {
-                let on_screen = vehicle.is_on_screen();
-                println!(
-                    "Vehicle {} at ({}, {}) - is_on_screen(): {}",
-                    vehicle.id, vehicle.x, vehicle.y, on_screen
-                );
-            } */
-
-            vehicles.retain(|v| {
-                let keep_vehicle = v.is_on_screen();
-                if !keep_vehicle {
-                    //println!("🗑️ REMOVING vehicle {} at ({}, {})", v.id, v.x, v.y);
-                    // Collect exit statistics before removal
-                    vehicles_cleared_count += 1;
-                    let clearance_time = v.time_in_system;
-
-                    if min_clearance_time.as_secs() == 999 {
-                        min_clearance_time = clearance_time;
-                    } else {
-                        min_clearance_time = min_clearance_time.min(clearance_time);
-                    }
-                    max_clearance_time = max_clearance_time.max(clearance_time);
-
-                    false
-                } else {
-                    true
-                }
-            });
-
-            /* println!("Vehicles after cleanup: {}", vehicles.len());
-            println!("========================\n"); */
-
-            /* vehicles.retain(|v| {
-                if v.is_on_screen() {
-                    true
-                } else {
-                    // Collect exit statistics before removal
-                    vehicles_cleared_count += 1;
-                    let clearance_time = v.time_in_system;
-
-                    if min_clearance_time.as_secs() == 999 {
-                        min_clearance_time = clearance_time;
-                    } else {
-                        min_clearance_time = min_clearance_time.min(clearance_time);
-                    }
-                    max_clearance_time = max_clearance_time.max(clearance_time);
-
-                    false
-                }
-            }); */
-
-            // STEP 5: Debug - Print all vehicle details
-            if !vehicles.is_empty() {
-                println!(
-                    "\n=== Current Vehicles on Screen Total:{} ===",
-                    vehicles.len()
-                );
-                for vehicle in &vehicles {
-                    println!(
-                        "ID: {}, Route: {:?}, Start Direction: {:?}, Current Direction now: {:?}, Position: ({}, {}), Velocity: {}, In Intersection: {}, Has Turned: {}",
-                        vehicle.id,
-                        vehicle.route,
-                        vehicle.start_direction,
-                        vehicle.direction,
-                        vehicle.x,
-                        vehicle.y,
-                        vehicle.current_velocity,
-                        vehicle.in_intersection,
-                        vehicle.has_turned
-                    );
-                }
-                println!("==========================================\n");
-            }
         }
 
         // Drawing
@@ -335,7 +216,7 @@ fn main() -> Result<(), String> {
                 inst_fps,
                 display_fps,
                 vehicles.len(),
-                vehicles_cleared_count,
+                sim.get_vehicles_cleared_count(),
                 if auto_spawn { "ON" } else { "OFF" },
                 if paused { "PAUSED" } else { "RUNNING" }
             );
@@ -368,29 +249,8 @@ fn main() -> Result<(), String> {
         }
     }
 
-    // --- Simulation Exit: Display Statistics Overlay ---
-    display_stats_overlay(
-        &mut canvas,
-        &texture_creator,
-        &mut event_pump,
-        vehicles_cleared_count,
-        max_velocity_achieved,
-        min_velocity_achieved,
-        max_clearance_time,
-        min_clearance_time,
-        close_calls_count,
-    )?;
-
-    // Also print to console
-    let stats_window = display_statistics(
-        vehicles_cleared_count,
-        max_velocity_achieved,
-        min_velocity_achieved,
-        max_clearance_time,
-        min_clearance_time,
-        close_calls_count,
-    );
-    println!("{}", stats_window);
+    // --- Simulation Exit: Display Statistics ---
+    sim.display_final_statistics(&mut canvas, &texture_creator, &mut event_pump)?;
 
     Ok(())
 }

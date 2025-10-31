@@ -183,8 +183,7 @@ impl Vehicle {
         true
     }
 
-    /// Primary movement and logic update per frame.
-    pub fn update(&mut self, all_vehicles: &[Vehicle], dt: Duration) {
+    fn move_the_car(&mut self, dt: Duration, can_move: bool) {
         let initial_x = self.x;
         let initial_y = self.y;
 
@@ -196,14 +195,42 @@ impl Vehicle {
         let speed_px_per_sec = self.current_velocity as f32;
         let distance_moved_f32 = speed_px_per_sec * dt.as_secs_f32();
         let distance_moved = distance_moved_f32.round() as i32;
-        // let distance_moved = distance_moved.round() as i32; // Round to nearest pixel for SDL
 
+        // TODO: maybe can remove soon
         println!("🔍 Vehicle {} movement calculation:", self.id);
         println!("   velocity: {}, dt: {:?}", self.current_velocity, dt);
         println!(
             "   speed_px_per_sec: {}, distance_moved_f32: {}, distance_moved: {}",
             speed_px_per_sec, distance_moved_f32, distance_moved
         );
+
+        println!(
+            "\n✅ Vehicle {} moving {} pixels in direction {:?}",
+            self.id, distance_moved, self.direction
+        );
+
+        match self.direction {
+            Direction::North => self.y -= distance_moved,
+            Direction::South => self.y += distance_moved,
+            Direction::East => self.x += distance_moved,
+            Direction::West => self.x -= distance_moved,
+        }
+
+        // 7. Final check
+        let actually_moved = self.x != initial_x || self.y != initial_y;
+        if !actually_moved && self.current_velocity > 0 && can_move && distance_moved > 0 {
+            println!(
+                "🚨 CRITICAL BUG: Vehicle {} should have moved but didn't!",
+                self.id
+            );
+        }
+    }
+
+    /// Primary movement and logic update per frame.
+    pub fn update(&mut self, all_vehicles: &[Vehicle], dt: Duration) {
+        // TODO: use new approach later
+        // TODO: 1.alwasy move the car first
+        // TODO: 2.then do safety check on New position (including speed reduce or stop)
 
         // 3. Detect intersection  entry/exit(must run BEFORE movement and turning)
         if !self.has_turned && !self.in_intersection {
@@ -216,17 +243,6 @@ impl Vehicle {
         if !self.has_turned {
             self.check_and_apply_turn();
         }
-
-        // 5. Safety check and movement (reduce frames checked), this work. only use those debug printing under it
-        /*   if self.is_safe_to_move(all_vehicles, dt, 20) {
-            // 5. Apply movement
-            match self.direction {
-                Direction::North => self.y -= distance_moved,
-                Direction::South => self.y += distance_moved,
-                Direction::East => self.x += distance_moved,
-                Direction::West => self.x -= distance_moved,
-            }
-        } */
 
         // 5. Safety check
         let can_move = self.is_safe_to_move(all_vehicles, dt, 20);
@@ -306,27 +322,7 @@ impl Vehicle {
         }
 
         // 6. Apply movement
-        if can_move {
-            println!(
-                "\n✅ Vehicle {} moving {} pixels in direction {:?}",
-                self.id, distance_moved, self.direction
-            );
-            match self.direction {
-                Direction::North => self.y -= distance_moved,
-                Direction::South => self.y += distance_moved,
-                Direction::East => self.x += distance_moved,
-                Direction::West => self.x -= distance_moved,
-            }
-        }
-
-        // 7. Final check
-        let actually_moved = self.x != initial_x || self.y != initial_y;
-        if !actually_moved && self.current_velocity > 0 && can_move && distance_moved > 0 {
-            println!(
-                "🚨 CRITICAL BUG: Vehicle {} should have moved but didn't!",
-                self.id
-            );
-        }
+        self.move_the_car(dt, can_move);
 
         // check intersection for straight again, need to check becase straight will never turn,
         // and once in intersection will never be set back to false
