@@ -230,6 +230,13 @@ impl Vehicle {
         // TODO: 1.alwasy move the car first
         // TODO: 2.then do safety check on New position (including speed reduce or stop)
 
+        // TODO remove later: only test if work
+        if self.is_standby_position() {
+            println!("🛑 Vehicle {} is in STANDBY POSITION - STOPPING!", self.id);
+            self.current_velocity = 0; // Stop the car
+            return; // Don't move at all
+        }
+
         // 3. Detect intersection  entry/exit(must run BEFORE movement and turning)
         if !self.has_turned && !self.in_intersection {
             self.check_intersection_entry();
@@ -1049,5 +1056,29 @@ impl Vehicle {
 
         let distance = (dx.max(0).pow(2) + dy.max(0).pow(2)) as f32;
         distance.sqrt() < safety_margin as f32 && distance.sqrt() > 0.0
+    }
+
+    fn is_standby_position(&self) -> bool {
+        let standby_offset = 40;
+        let h = self.h as i32;
+        let w = self.w as i32;
+
+        // L and S only
+        match self.route {
+            Route::Right => return false,
+            Route::Left | Route::Straight => {}
+        }
+
+        let in_standby_postion = match self.start_direction {
+            Direction::North => self.y <= (ROAD_END_Y - standby_offset),
+            Direction::South => (self.y + h) >= (ROAD_START_Y + standby_offset),
+            Direction::East => (self.x + w) >= (ROAD_START_X + standby_offset),
+            Direction::West => self.x <= (ROAD_END_X - standby_offset),
+        };
+
+        if in_standby_postion {
+            return true;
+        }
+        false
     }
 }
