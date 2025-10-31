@@ -79,7 +79,6 @@ pub struct Vehicle {
     pub end_direction: Direction,
     // pub current_velocity: VelocityTier,
     pub current_velocity: i32, // Use i32 for 1/7th logic
-    pub cruising_speed: i32,   // This is the speed set at spawn
     pub route: Route,
     pub has_turned: bool,
     pub in_intersection: bool,
@@ -107,7 +106,6 @@ impl Vehicle {
             direction,
             end_direction: direction.turn(route),
             current_velocity: speed,
-            cruising_speed: speed,
             route,
             has_turned: false,
             in_intersection: false,
@@ -907,195 +905,10 @@ impl Vehicle {
         }
     }
 
-    // TODO: maybe delete
-    /// Get intersection quadrant bounds
-    /* pub fn get_quadrant_bounds(quadrant: &str) -> (i32, i32, i32, i32) {
-        let center_x = CENTER_X;
-        let center_y = CENTER_Y;
-
-        match quadrant {
-            "NW" => (
-                ROAD_START_X, // left
-                ROAD_START_Y, // top
-                center_x,     // right (center)
-                center_y,     // bottom (center)
-            ),
-            "NE" => (
-                center_x,     // left (center)
-                ROAD_START_Y, // top
-                ROAD_END_X,   // right
-                center_y,     // bottom (center)
-            ),
-            "SW" => (
-                ROAD_START_X, // left
-                center_y,     // top (center)
-                center_x,     // right (center)
-                ROAD_END_Y,   // bottom
-            ),
-            "SE" => (
-                center_x,   // left (center)
-                center_y,   // top (center)
-                ROAD_END_X, // right
-                ROAD_END_Y, // bottom
-            ),
-            _ => (0, 0, 0, 0), // Invalid quadrant
-        }
-    } */
-
-    /// Check if vehicle is in a specific quadrant
-    /*  pub fn is_in_quadrant(&self, quadrant: &str) -> bool {
-        let (left, top, right, bottom) = Self::get_quadrant_bounds(quadrant);
-        let rect = self.get_rect();
-
-        // Check if any part of vehicle overlaps with the quadrant
-        rect.x() < right
-            && rect.x() + rect.width() as i32 > left
-            && rect.y() < bottom
-            && rect.y() + rect.height() as i32 > top
-    } */
-
-    /// Get which quadrants this vehicle will occupy based on direction and route
-    /*  pub fn get_target_quadrants(&self) -> Vec<&'static str> {
-        match (self.start_direction, self.route) {
-            // Straight routes only use specific quadrants
-            (Direction::North, Route::Straight) => vec!["SE"], // North straight only uses SE
-            (Direction::South, Route::Straight) => vec!["NW"], // South straight only uses NW
-            (Direction::East, Route::Straight) => vec!["SW"],  // East straight only uses SW
-            (Direction::West, Route::Straight) => vec!["NE"],  // West straight only uses NE
-
-            // Left and right turns return empty vector (fall back to trajectory-based collision detection)
-            _ => vec![], // All other routes (Left, Right) don't use quadrant system
-        }
-    } */
-
-    /// Check if vehicle is in any of its target quadrants
-    /*  pub fn is_in_any_target_quadrant(&self) -> bool {
-        self.get_target_quadrants()
-            .iter()
-            .any(|&quadrant| self.is_in_quadrant(quadrant))
-    } */
-
-    // Check if two vehicles have overlapping quadrant usage
-    /*    pub fn has_quadrant_conflict(&self, other: &Vehicle) -> bool {
-           let my_quadrants = self.get_target_quadrants();
-           let other_quadrants = other.get_target_quadrants();
-
-           // Debug print to see what's happening
-           if my_quadrants.len() > 0 && other_quadrants.len() > 0 {
-               println!(
-                   "Vehicle {} ({:?}) quadrants: {:?}",
-                   self.id, self.start_direction, my_quadrants
-               );
-               println!(
-                   "Vehicle {} ({:?}) quadrants: {:?}",
-                   other.id, other.start_direction, other_quadrants
-               );
-           }
-
-           // Check if any quadrants overlap
-           let has_conflict = my_quadrants.iter().any(|&my_quad| {
-               other_quadrants
-                   .iter()
-                   .any(|&other_quad| my_quad == other_quad)
-           });
-
-           if has_conflict {
-               println!(
-                   "QUADRANT CONFLICT: Vehicle {} and {} both target same quadrant",
-                   self.id, other.id
-               );
-           }
-
-           has_conflict
-       }
-    */
-
     pub fn will_collide(&self, other: &Vehicle, time_per_frame: Duration, frames: u32) -> bool {
         if self.id == other.id || self.time_in_system > other.time_in_system {
             // TODO not sure use this correct
             return false;
-        }
-
-        /*  // Improved: Check if other vehicle will still be there when I arrive
-               if other.in_intersection {
-                   let my_arrival_time = Duration::from_secs_f32(
-                       self.distance_to_intersection() as f32 / self.current_velocity as f32,
-                   );
-
-                   if other.time_to_clear > my_arrival_time {
-                       return true; // Other vehicle will still be there when I arrive
-                   }
-                   return false; // Other vehicle will be gone by the time I arrive
-               }
-
-               // **NEW: Add the intersection priority logic here**
-               // Vehicles closer to clearing intersection get higher priority
-               if other.in_intersection && self.in_intersection {
-                   // Vehicle that will clear intersection sooner gets priority
-                   return self.time_to_clear > other.time_to_clear;
-               }
-        */
-        // TODO: maybe delete
-        /* // **QUADRANT-BASED PRIORITY LOGIC**
-        if self.route == Route::Straight && other.route == Route::Straight {
-            // Check if vehicles have quadrant conflicts
-            if !self.has_quadrant_conflict(other) {
-                return false; // No shared quadrants = no collision possible
-            }
-
-            let my_quadrants = self.get_target_quadrants();
-            let other_in_my_quadrant = my_quadrants
-                .iter()
-                .any(|&quadrant| other.is_in_quadrant(quadrant));
-
-            let i_am_in_my_quadrant = self.is_in_any_target_quadrant();
-
-            // Priority logic: vehicle already in the quadrant has priority
-            if other_in_my_quadrant && !i_am_in_my_quadrant {
-                println!(
-                    "Vehicle {} waiting for vehicle {} (already in quadrant)",
-                    self.id, other.id
-                );
-                return true; // Wait for vehicle already in my target quadrant
-            }
-            if i_am_in_my_quadrant && !other_in_my_quadrant {
-                println!(
-                    "Vehicle {} has priority over vehicle {} (I'm in quadrant)",
-                    self.id, other.id
-                );
-                return false; // I'm already in my quadrant, I have priority
-            }
-
-            // Both approaching or both in quadrant - use time priority correctly
-            if other.time_in_system < self.time_in_system {
-                println!(
-                    "Vehicle {} waiting for vehicle {} (arrived first)",
-                    self.id, other.id
-                );
-                return true; // Other vehicle arrived first, I should wait
-            }
-
-            println!("Vehicle {} proceeding (I arrived first)", self.id);
-            return false;
-        } */
-
-        // **NEW**: For left turns, use "first come, first serve" priority
-        if self.route == Route::Left && other.route == Route::Left {
-            let time_diff =
-                self.time_in_system.as_millis() as i64 - other.time_in_system.as_millis() as i64;
-
-            // If significant time difference (>100ms), defer to older vehicle
-            if time_diff.abs() > 100 {
-                if other.time_in_system > self.time_in_system {
-                    return true; // Wait for the other vehicle
-                } else {
-                    return false; // We have priority
-                }
-            }
-            // If times are close, use ID as tie-breaker to avoid deadlock
-            else if other.id < self.id {
-                return true; // Lower ID gets priority
-            }
         }
 
         for (x, y, t) in other.get_trajectory(other.current_velocity, time_per_frame, frames) {
