@@ -1166,12 +1166,8 @@ impl Vehicle {
     fn should_wait(&self, all_vehicles: &[Vehicle]) -> bool {
         // 1. precheck,
         // TODO: not sure about precheck has_turn, this is temerary fix self blocked becase the priority check
-        // TODO: still have to improve that closure function
-        if self.route == Route::Right
-            || !self.is_standby_position()
-            || self.has_turned
-            || !self.in_intersection
-        {
+        // TODO: still have to improve that closure function, self.is_standby_position function seems totally unecessary...
+        if self.route == Route::Right || !self.is_standby_position() || self.has_turned {
             return false;
         }
 
@@ -1323,10 +1319,40 @@ impl Vehicle {
     }
 
     fn must_brake(&self, all_vehicles: &[Vehicle], dt: Duration) -> bool {
-        // --- 1. Priority Check ---
-        // Does the car need to stop due to traffic rules (yielding)?
-        let priority_yield_required = self.should_wait(all_vehicles);
+        // --- 1. Collision Check ---
+        // Does the car need to stop due to an immediate physical obstruction?
+        let collision_risk_imminent = all_vehicles.iter().any(|other_v| {
+            // Apply Gridlock Tie-Breaker: Ignore slow/stopped cars if I am older (lower ID) or straight.
+            if other_v.current_velocity == MIN_VELOCITY && self.id < other_v.id {
+                return false;
+            }
+            // Ignore if I am straight and the other car is a slow turner
+            if self.route == Route::Straight
+                && (other_v.route == Route::Left || other_v.route == Route::Right)
+                && other_v.current_velocity <= (VelocityTier::Slow as i32)
+            {
+                return false;
+            }
 
+            // Perform the physical sensor check
+            self.is_collision_detected(other_v)
+        });
+
+        // Test use is_safe_to_mov
+        // TODO: this not right now, above method is better
+        // let collision_risk_imminent = !self.is_safe_to_move(all_vehicles, dt, 30);
+
+        // --- 2. Priority Check ---
+        // Does the car need to stop due to traffic rules (yielding)?
+        // COMMITMENT RULE: Once inside the intersection, priority rules are ignored (p=false).
+        // TODO: maybe add a function check is passing the half intersection. then no longer need to check
+        let priority_yield_required = if self.in_intersection {
+            false // Car is committed; priority rules are disabled.
+        } else {
+            self.should_wait(all_vehicles) // Only check priority if still approaching the intersection.
+        };
+
+        // debug
         if priority_yield_required {
             // DECISION: WAIT
             println!(
@@ -1334,19 +1360,6 @@ impl Vehicle {
                 self.id, self.x, self.y
             );
         }
-
-        // --- 2. Collision Check ---
-        // Does the car need to stop due to an immediate physical obstruction?
-        let collision_risk_imminent = all_vehicles.iter().any(|other_v| {
-            // Check if the current vehicle's sensor detects the 'other_v'
-            self.is_collision_detected(other_v)
-        });
-
-        // Test use is_safe_to_mov
-        // TODO: this not right now, above method is better
-        //let collision_risk_imminent = !self.is_safe_to_move(all_vehicles, dt, 30);
-
-        // debug
         if collision_risk_imminent {
             // DECISION: WAIT
             println!(
