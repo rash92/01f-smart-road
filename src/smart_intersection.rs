@@ -49,20 +49,20 @@ impl SmartIntersectionManager {
             for j in (i + 1)..vehicles.len() {
                 if vehicles[i].is_close_call(&vehicles[j], CLOSE_CALL_THRESHOLD) {
                     close_calls_this_frame += 1;
-                    println!(
+                    /*  println!(
                         "Close call detected between vehicles {} and {}",
                         vehicles[i].id, vehicles[j].id
-                    );
+                    ); */
                 }
             }
         }
 
-        if close_calls_this_frame > 0 {
+        /*  if close_calls_this_frame > 0 {
             println!(
                 "Frame close calls: {}, Total close calls detected this frame: {}",
                 close_calls_this_frame, close_calls_this_frame
             );
-        }
+        } */
 
         // STEP 3: Update global statistics
         self.max_velocity_achieved = self.max_velocity_achieved.max(frame_max_velocity);

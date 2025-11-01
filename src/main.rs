@@ -14,7 +14,6 @@ use constants::*;
 use smart_intersection::SmartIntersectionManager;
 use vehicle::{Direction, Route, Vehicle, VelocityTier};
 
-// TODO: Collision Avoidance(smart_intersection.rs), Animation impliment
 fn main() -> Result<(), String> {
     let mut rng = rand::rng();
 
@@ -123,8 +122,8 @@ fn main() -> Result<(), String> {
                                 }; */
 
                                 let safe_speed = match route {
-                                    Route::Left => VelocityTier::Slow as i32,
-                                    Route::Straight => VelocityTier::Medium as i32,
+                                    Route::Left => VelocityTier::Fast as i32,
+                                    Route::Straight => VelocityTier::Fast as i32,
                                     Route::Right => VelocityTier::Fast as i32,
                                 };
 

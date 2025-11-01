@@ -1,5 +1,6 @@
 use crate::constants::*;
 use rand::Rng;
+use rand::rand_core::le;
 use sdl2::rect::Rect;
 use sdl2::render::Canvas;
 use sdl2::render::Texture;
@@ -81,6 +82,7 @@ pub struct Vehicle {
     pub current_velocity: i32, // Use i32 for 1/7th logic
     pub route: Route,
     pub has_turned: bool,
+    pub last_turn: Option<Instant>,
     pub in_intersection: bool,
     pub turn_x: i32,
     pub turn_y: i32,
@@ -108,6 +110,7 @@ impl Vehicle {
             current_velocity: speed,
             route,
             has_turned: false,
+            last_turn: None,
             in_intersection: false,
             turn_x,
             turn_y,
@@ -195,7 +198,7 @@ impl Vehicle {
         let distance_moved = distance_moved_f32.round() as i32;
 
         // TODO: maybe can remove soon
-        println!("🔍 Vehicle {} movement calculation:", self.id);
+        /* println!("🔍 Vehicle {} movement calculation:", self.id);
         println!("   velocity: {}, dt: {:?}", self.current_velocity, dt);
         println!(
             "   speed_px_per_sec: {}, distance_moved_f32: {}, distance_moved: {}",
@@ -205,7 +208,7 @@ impl Vehicle {
         println!(
             "\n✅ Vehicle {} moving {} pixels in direction {:?}",
             self.id, distance_moved, self.direction
-        );
+        ); */
 
         match self.direction {
             Direction::North => self.y -= distance_moved,
@@ -216,37 +219,65 @@ impl Vehicle {
 
         // 7. Final check
         let actually_moved = self.x != initial_x || self.y != initial_y;
-        if !actually_moved && self.current_velocity > 0 && can_move && distance_moved > 0 {
+        /*  if !actually_moved && self.current_velocity > 0 && can_move && distance_moved > 0 {
             println!(
                 "🚨 CRITICAL BUG: Vehicle {} should have moved but didn't!",
                 self.id
             );
-        }
+        } */
     }
 
     /// Primary movement and logic update per frame.
     pub fn update(&mut self, all_vehicles: &[Vehicle], dt: Duration) {
-        // TODO: use new approach later
-        // TODO: 1.alwasy move the car first
-        // TODO: 2.then do safety check on New position (including speed reduce or stop)
+        // --- 1. DETERMINE VELOCITY FOR THIS FRAME ---
+        // A. Check if the car MUST STOP due to collision or priority rules.
+        if self.has_turned {
+            // if just turned, have some small pause
+            if self.last_turn.unwrap().elapsed() < Duration::from_millis(300) {
+                return;
+            }
+        }
+        // B. Change Speed if need
+        let should_stop = self.must_brake(all_vehicles, dt);
+        //let should_stop = false; // Always assume NO need to stop
 
-        // TODO remove later: only test if work
-        if self.is_standby_position() {
-            println!("🛑 Vehicle {} is in STANDBY POSITION - STOPPING!", self.id);
-            self.current_velocity = 0; // Stop the car
-            return; // Don't move at all
+        if should_stop {
+            // DECISION: BRAKE/STOP
+            self.current_velocity = MIN_VELOCITY; // Set speed to 0
+            println!(
+                "🚥 Vehicle {} at ({}, {}): 🛑 BRAKE COMMAND ISSUED",
+                self.id, self.x, self.y
+            );
+        } else {
+            /*     println!(
+                "🚥 Vehicle {} at ({}, {}): ✅ Go/Clear",
+                self.id, self.x, self.y
+            ); */
+            // Count all vehicles currently active
+            let active_vehicle_count = all_vehicles.len();
+
+            // 2. Density Check for (L/S only))
+            if self.route != Route::Right {
+                if active_vehicle_count > TRAFFIC_DENSITY_THRESHOLD {
+                    self.current_velocity = VelocityTier::Medium as i32;
+                } else {
+                    self.current_velocity = VelocityTier::Fast as i32;
+                }
+            }
         }
 
-        // TODO remove later: only test if work
-        let r = all_vehicles
-            .iter()
-            .any(|other| self.is_collision_detected(other));
+        // --- 2. EXECUTE STATE CHANGES (Turn, then Move) ---
 
-        if r {
-            println!("🛑 Vehicle {} COLLISION DETECTED - STOPPING!", self.id);
-            return; // Don't move at all
+        // A. Turn Check: Must run BEFORE movement. If a turn is executed,
+        if !self.has_turned {
+            self.check_and_apply_turn();
         }
 
+        // B. Movement: Apply movement based on the velocity (0, 200, or 300) set above.
+        // If self.current_velocity is 0, the car moves 0 units.
+        self.move_the_car(dt, true);
+
+        // --- 3. Update Intersection State ---
         // 3. Detect intersection  entry/exit(must run BEFORE movement and turning)
         if !self.has_turned && !self.in_intersection {
             self.check_intersection_entry();
@@ -254,56 +285,59 @@ impl Vehicle {
             self.check_intersection_exit(); // reset flag
         }
 
-        // 4. Check for and apply turn logic
-        if !self.has_turned {
-            self.check_and_apply_turn();
+        // check intersection for straight again, need to check becase straight will never turn,
+        // and once in intersection will never be set back to false
+        if self.route == Route::Straight && self.in_intersection {
+            self.check_intersection_exit(); // reset flag
         }
+
+        // 4. Check for and apply turn logic
 
         // 5. Safety check
         let can_move = self.is_safe_to_move(all_vehicles, dt, 20);
-        println!("   can_move: {}", can_move);
+        //println!("   can_move: {}", can_move);
 
         // TODO: debug only, maybe delete later: print potential collisions for ALL vehicles **
-        let potential_collisions = self.get_potential_collision_vehicles(all_vehicles);
-        println!(
-            "\n🔴 🔴 🔴 🔴 🚗 Potential collision vehicles for car Id: {}",
-            self.id
-        );
-        println!(
-            "   Position: ({}, {}), Route: {:?}, Direction: {:?} -> {:?}",
-            self.x, self.y, self.route, self.start_direction, self.direction
-        );
-        println!(
-            "   Total potential collision vehicles: {}",
-            potential_collisions.len()
-        );
+        /*   let potential_collisions = self.get_potential_collision_vehicles(all_vehicles);
+               println!(
+                   "\n🔴 🔴 🔴 🔴 🚗 Potential collision vehicles for car Id: {}",
+                   self.id
+               );
+               println!(
+                   "   Position: ({}, {}), Route: {:?}, Direction: {:?} -> {:?}",
+                   self.x, self.y, self.route, self.start_direction, self.direction
+               );
+               println!(
+                   "   Total potential collision vehicles: {}",
+                   potential_collisions.len()
+               );
 
-        if potential_collisions.is_empty() {
-            println!("   ✅ No potential collision vehicles");
-        } else {
-            for (i, other) in potential_collisions.iter().enumerate() {
-                let distance = {
-                    let dx = (self.x - other.x) as f32;
-                    let dy = (self.y - other.y) as f32;
-                    (dx * dx + dy * dy).sqrt()
-                };
+               if potential_collisions.is_empty() {
+                   println!("   ✅ No potential collision vehicles");
+               } else {
+                   for (i, other) in potential_collisions.iter().enumerate() {
+                       let distance = {
+                           let dx = (self.x - other.x) as f32;
+                           let dy = (self.y - other.y) as f32;
+                           (dx * dx + dy * dy).sqrt()
+                       };
 
-                println!(
-                    "   {}. Vehicle {} at ({}, {}) - Route: {:?}, Dir: {:?} -> {:?}, In Int: {}, Distance: {:.1}px",
-                    i + 1,
-                    other.id,
-                    other.x,
-                    other.y,
-                    other.route,
-                    other.start_direction,
-                    other.direction,
-                    other.in_intersection,
-                    distance
-                );
-            }
-        }
-
-        if !can_move {
+                       println!(
+                           "   {}. Vehicle {} at ({}, {}) - Route: {:?}, Dir: {:?} -> {:?}, In Int: {}, Distance: {:.1}px",
+                           i + 1,
+                           other.id,
+                           other.x,
+                           other.y,
+                           other.route,
+                           other.start_direction,
+                           other.direction,
+                           other.in_intersection,
+                           distance
+                       );
+                   }
+               }
+        */
+        /* if !can_move {
             println!("🔴 Vehicle {} BLOCKED by safety check:", self.id);
             let potential_collisions = self.get_potential_collision_vehicles(all_vehicles);
             println!(
@@ -334,15 +368,9 @@ impl Vehicle {
                     );
                 }
             }
-        }
+        } */
         // 6. Apply movement
-        self.move_the_car(dt, can_move);
-
-        // check intersection for straight again, need to check becase straight will never turn,
-        // and once in intersection will never be set back to false
-        if self.route == Route::Straight && self.in_intersection {
-            self.check_intersection_exit(); // reset flag
-        }
+        /*  self.move_the_car(dt, can_move); */
     }
 
     /// Checks if the vehicle has crossed the intersection start boundary.
@@ -417,8 +445,8 @@ impl Vehicle {
     /// Checks if the vehicle has reached its pre-calculated turning coordinate
     /// and applies the turn when its center passes the turn point.
     fn check_and_apply_turn(&mut self) {
-        // dont check again if already turned
-        if self.has_turned {
+        // dont check again if already turned, straight no need to check
+        if self.has_turned || self.route == Route::Straight {
             return; // Already turned, don't check again
         }
 
@@ -635,10 +663,9 @@ impl Vehicle {
             std::mem::swap(&mut self.w, &mut self.h);
         }
 
-        // straight should not turn at all
-        if self.route != Route::Straight {
-            self.has_turned = true;
-        }
+        // update state
+        self.has_turned = true;
+        self.last_turn = Some(Instant::now());
     }
 
     /// Calculates the remaining distance and time required to clear the intersection.
@@ -680,17 +707,14 @@ impl Vehicle {
 
     /// method to check if a vehicle is still on screen
     pub fn is_on_screen(&self) -> bool {
-        let margin_x = self.w as i32; // vehicle width
-        let margin_y = self.h as i32; // vehicle height
-
-        // The rect is the current drawing position (x, y, w, h)
-        let rect = self.get_rect();
+        let w = self.w as i32; // vehicle width
+        let h = self.h as i32; // vehicle height
 
         match self.direction {
-            Direction::North => rect.y() > -margin_y,
-            Direction::South => rect.y() < SCREEN_HEIGHT as i32 - margin_y,
-            Direction::East => rect.x() < SCREEN_WIDTH as i32 - margin_x,
-            Direction::West => rect.x() > -margin_x,
+            Direction::North => self.y + h > 0,
+            Direction::South => self.y < SCREEN_HEIGHT as i32,
+            Direction::East => self.x < SCREEN_WIDTH as i32,
+            Direction::West => self.x + w > 0,
         }
     }
 
@@ -1137,5 +1161,136 @@ impl Vehicle {
 
         // If overlap, mean collide
         sensor_rect.has_intersection(other_rect)
+    }
+
+    fn should_wait(&self, all_vehicles: &[Vehicle]) -> bool {
+        // 1. precheck,
+        // TODO: not sure about precheck has_turn, this is temerary fix self blocked becase the priority check
+        // TODO: still have to improve that closure function
+        if self.route == Route::Right || !self.is_standby_position() || self.has_turned {
+            return false;
+        }
+
+        // --- Helper Closure: Encapsulates the 'is_there' Traffic Sensor Logic ---
+        // This closure checks if ANY vehicle is present in the approach lanes of a specified direction.
+        let check_traffic_presence = |direction_to_check: Direction| -> bool {
+            // Define Geometry Constants (200 units queue length)
+            const LANE_WIDTH_I32: i32 = LANE_WIDTH as i32;
+            const DETECTION_LENGTH: i32 = SCREEN_BOTTOM_Y - ROAD_END_Y + (LANE_WIDTH_I32 * 2);
+
+            // Determine the detection zone's (X, Y, W, H) based on the direction we are monitoring (L/S Only)
+            let (x, y, w, h) = match direction_to_check {
+                Direction::North => (
+                    CENTER_X,
+                    CENTER_Y - LANE_WIDTH_I32,
+                    LANE_WIDTH_I32 * 2,
+                    DETECTION_LENGTH,
+                ),
+                Direction::South => (
+                    CENTER_X - (LANE_WIDTH_I32 * 2),
+                    CENTER_Y - LANE_WIDTH_I32 - DETECTION_LENGTH,
+                    LANE_WIDTH_I32 * 2,
+                    DETECTION_LENGTH,
+                ),
+                Direction::East => (
+                    CENTER_X - LANE_WIDTH_I32 - DETECTION_LENGTH,
+                    CENTER_Y + LANE_WIDTH_I32,
+                    DETECTION_LENGTH,
+                    LANE_WIDTH_I32 * 2,
+                ),
+                Direction::West => (
+                    CENTER_X + LANE_WIDTH_I32,
+                    CENTER_Y - (LANE_WIDTH_I32 * 2),
+                    DETECTION_LENGTH,
+                    LANE_WIDTH_I32 * 2,
+                ),
+            };
+
+            // L/S lanes in each direction
+            let detection_zone = Rect::new(x, y, w as u32, h as u32);
+
+            // Check if ANY other vehicle overlaps with this zone
+            for v in all_vehicles.iter().filter(|v| v.id != self.id) {
+                if v.get_rect().has_intersection(detection_zone) {
+                    return true;
+                }
+            }
+            false
+        };
+
+        // 2. Specialized Westbound Check (more strict)
+        if self.direction == Direction::West {
+            // Oncoming traffic (Southbound approach)
+            let south_is_present = check_traffic_presence(Direction::South);
+
+            // Side clearance check: STOP if (!Eastbound || !Northbound) is TRUE
+            let east_is_present = check_traffic_presence(Direction::East);
+            let north_is_present = check_traffic_presence(Direction::North);
+
+            let side_clearance_condition = !east_is_present || !north_is_present;
+
+            if south_is_present && side_clearance_condition {
+                return true; // Should wait
+            }
+        }
+
+        // 3. Standard Priority Check (p Logic) for North, South, East
+        // Determine the direction we must yield to (the right-hand stream)
+        let yield_direction = match self.direction {
+            Direction::North => Direction::West,
+            Direction::South => Direction::East,
+            Direction::East => Direction::North,
+            Direction::West => return false, // Already checked above
+        };
+
+        // Check if the primary conflicting stream is present.
+        if check_traffic_presence(yield_direction) {
+            return true; // Stop: Standard right-of-way required.
+        }
+
+        // Passed all checks: The car does not need to wait for priority.
+        false
+    }
+
+    fn must_brake(&self, all_vehicles: &[Vehicle], dt: Duration) -> bool {
+        // --- 1. Priority Check ---
+        // Does the car need to stop due to traffic rules (yielding)?
+        let priority_yield_required = self.should_wait(all_vehicles);
+
+        if priority_yield_required {
+            // DECISION: WAIT
+            println!(
+                "🚥 Vehicle {} at ({}, {}): ⚠️ Priority Yield",
+                self.id, self.x, self.y
+            );
+        }
+
+        // --- 2. Collision Check ---
+        // Does the car need to stop due to an immediate physical obstruction?
+        let collision_risk_imminent = all_vehicles.iter().any(|other_v| {
+            // Check if the current vehicle's sensor detects the 'other_v'
+            self.is_collision_detected(other_v)
+        });
+
+        // Test use is_safe_to_mov
+        // TODO: this not right now, above method is better
+        //let collision_risk_imminent = !self.is_safe_to_move(all_vehicles, dt, 30);
+
+        // debug
+        if collision_risk_imminent {
+            // DECISION: WAIT
+            println!(
+                "🚥 Vehicle {} at ({}, {}): 💥 Collision Risk",
+                self.id, self.x, self.y
+            );
+        }
+
+        // --- 3. Final Decision ---
+        if collision_risk_imminent || priority_yield_required {
+            return true; // STOP
+        }
+
+        // Otherwise, the path is clear, and no yielding is required.
+        false // GO
     }
 }

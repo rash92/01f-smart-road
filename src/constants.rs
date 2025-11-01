@@ -31,6 +31,7 @@ pub const COLLISION_ZONE_END_PX: i32 = (COLLISION_ZONE_END_GRID + 1) * GRID_SIZE
 
 pub const DEFAULT_VEHICLE_SPEED: i32 = 7; // From VelocityTier::Fast*/
 
-//pub const MIN_VEHICLE_SPEED: i32 = 3; // From VelocityTier::Slow
+pub const MIN_VELOCITY: i32 = 0; // for stop
+pub const TRAFFIC_DENSITY_THRESHOLD: usize = 5;
 
 pub const CLOSE_CALL_THRESHOLD: i32 = 60; // pixels
