@@ -1167,49 +1167,88 @@ impl Vehicle {
         // 1. precheck,
         // TODO: not sure about precheck has_turn, this is temerary fix self blocked becase the priority check
         // TODO: still have to improve that closure function
-        if self.route == Route::Right || !self.is_standby_position() || self.has_turned {
+        if self.route == Route::Right
+            || !self.is_standby_position()
+            || self.has_turned
+            || !self.in_intersection
+        {
             return false;
         }
 
-        // --- Helper Closure: Encapsulates the 'is_there' Traffic Sensor Logic ---
-        // This closure checks if ANY vehicle is present in the approach lanes of a specified direction.
-        let check_traffic_presence = |direction_to_check: Direction| -> bool {
-            // Define Geometry Constants (200 units queue length)
+        // Helper function to get the detection zone for a specific lane.
+        fn get_lane_detection_zone(direction_to_check: Direction, lane_route: Route) -> Rect {
+            // Queue length: Entire road approach (900 - 600 = 300)
+            const DETECTION_LENGTH: i32 = (SCREEN_BOTTOM_Y - ROAD_END_Y) + (LANE_WIDTH as i32 * 2);
             const LANE_WIDTH_I32: i32 = LANE_WIDTH as i32;
-            const DETECTION_LENGTH: i32 = SCREEN_BOTTOM_Y - ROAD_END_Y + (LANE_WIDTH_I32 * 2);
 
-            // Determine the detection zone's (X, Y, W, H) based on the direction we are monitoring (L/S Only)
-            let (x, y, w, h) = match direction_to_check {
-                Direction::North => (
+            // This logic determines the top-left (X, Y) coordinate of the 50x200 sensor box
+            let (x, y, w, h) = match (direction_to_check, lane_route) {
+                // NORTHBOUND LANES (X-range: 450 to 550)
+                (Direction::North, Route::Left) => (
                     CENTER_X,
                     CENTER_Y - LANE_WIDTH_I32,
-                    LANE_WIDTH_I32 * 2,
+                    LANE_WIDTH_I32,
                     DETECTION_LENGTH,
                 ),
-                Direction::South => (
-                    CENTER_X - (LANE_WIDTH_I32 * 2),
+                (Direction::North, Route::Straight) => (
+                    CENTER_X + LANE_WIDTH_I32,
+                    CENTER_Y - LANE_WIDTH_I32,
+                    LANE_WIDTH_I32,
+                    DETECTION_LENGTH,
+                ),
+
+                // SOUTHBOUND LANES (X-range: 350 to 450)
+                (Direction::South, Route::Left) => (
+                    CENTER_X - LANE_WIDTH_I32,
                     CENTER_Y - LANE_WIDTH_I32 - DETECTION_LENGTH,
-                    LANE_WIDTH_I32 * 2,
+                    LANE_WIDTH_I32,
                     DETECTION_LENGTH,
                 ),
-                Direction::East => (
+                (Direction::South, Route::Straight) => (
+                    CENTER_X - LANE_WIDTH_I32 * 2,
+                    CENTER_Y - LANE_WIDTH_I32 - DETECTION_LENGTH,
+                    LANE_WIDTH_I32,
+                    DETECTION_LENGTH,
+                ),
+
+                // EASTBOUND LANES (Y-range: 450 to 550)
+                (Direction::East, Route::Left) => (
+                    CENTER_X - LANE_WIDTH_I32 - DETECTION_LENGTH,
+                    CENTER_Y,
+                    DETECTION_LENGTH,
+                    LANE_WIDTH_I32,
+                ),
+                (Direction::East, Route::Straight) => (
                     CENTER_X - LANE_WIDTH_I32 - DETECTION_LENGTH,
                     CENTER_Y + LANE_WIDTH_I32,
                     DETECTION_LENGTH,
-                    LANE_WIDTH_I32 * 2,
+                    LANE_WIDTH_I32,
                 ),
-                Direction::West => (
+
+                // WESTBOUND LANES (Y-range: 350 to 450)
+                (Direction::West, Route::Left) => (
                     CENTER_X + LANE_WIDTH_I32,
-                    CENTER_Y - (LANE_WIDTH_I32 * 2),
+                    CENTER_Y,
                     DETECTION_LENGTH,
-                    LANE_WIDTH_I32 * 2,
+                    LANE_WIDTH_I32,
                 ),
+                (Direction::West, Route::Straight) => (
+                    CENTER_X + LANE_WIDTH_I32,
+                    CENTER_Y - LANE_WIDTH_I32,
+                    DETECTION_LENGTH,
+                    LANE_WIDTH_I32,
+                ),
+
+                // Right turns are not typically checked for priority yielding
+                _ => panic!("Lane not defined for check!"),
             };
 
-            // L/S lanes in each direction
-            let detection_zone = Rect::new(x, y, w as u32, h as u32);
+            Rect::new(x, y, w as u32, h as u32)
+        }
 
-            // Check if ANY other vehicle overlaps with this zone
+        // This closure calls the new specific geometry function
+        let is_lane_occupied = |target_dir: Direction, target_route: Route| -> bool {
+            let detection_zone = get_lane_detection_zone(target_dir, target_route);
             for v in all_vehicles.iter().filter(|v| v.id != self.id) {
                 if v.get_rect().has_intersection(detection_zone) {
                     return true;
@@ -1220,21 +1259,40 @@ impl Vehicle {
 
         // 2. Specialized Westbound Check (more strict)
         if self.direction == Direction::West {
-            // Oncoming traffic (Southbound approach)
-            let south_is_present = check_traffic_presence(Direction::South);
+            if self.route == Route::Left {
+                // Oncoming traffic (Southbound approach)
+                // Left turn only check both L lanes
+                let south_left_occupied = is_lane_occupied(Direction::South, Route::Left);
 
-            // Side clearance check: STOP if (!Eastbound || !Northbound) is TRUE
-            let east_is_present = check_traffic_presence(Direction::East);
-            let north_is_present = check_traffic_presence(Direction::North);
+                // Side clearance check: STOP if (!Eastbound || !Northbound) is TRUE
+                let east_left_is_present = is_lane_occupied(Direction::East, Route::Left);
+                let east_straight_is_present = is_lane_occupied(Direction::East, Route::Straight);
+                let north_left_is_present = is_lane_occupied(Direction::North, Route::Left);
+                let north_straight_is_present = is_lane_occupied(Direction::North, Route::Straight);
 
-            let side_clearance_condition = !east_is_present || !north_is_present;
+                let side_clearance_condition = !east_left_is_present
+                    || !east_straight_is_present
+                    || !!north_left_is_present
+                    || !north_straight_is_present;
 
-            if south_is_present && side_clearance_condition {
-                return true; // Should wait
+                if south_left_occupied && side_clearance_condition {
+                    println!("  ⚖️  Westbound Triggered.");
+                    return true; // Should wait
+                }
+            }
+
+            if self.route == Route::Straight {
+                // Oncoming traffic (Southbound approach)
+                // Straight need to check both S and L lanes
+                let south_straight_occupied = is_lane_occupied(Direction::South, Route::Straight);
+                let south_left_occupied = is_lane_occupied(Direction::South, Route::Left);
+                if south_straight_occupied || south_left_occupied {
+                    return true; // Should wait
+                }
             }
         }
 
-        // 3. Standard Priority Check (p Logic) for North, South, East
+        // 3. Standard Priority Check for North, South, East
         // Determine the direction we must yield to (the right-hand stream)
         let yield_direction = match self.direction {
             Direction::North => Direction::West,
@@ -1243,9 +1301,21 @@ impl Vehicle {
             Direction::West => return false, // Already checked above
         };
 
-        // Check if the primary conflicting stream is present.
-        if check_traffic_presence(yield_direction) {
-            return true; // Stop: Standard right-of-way required.
+        // --- Lane-Specific Conflict Check ---
+        // Check if the conflicting direction has ANY through-traffic (Straight OR Left).
+        if self.route == Route::Straight {
+            let conflict_straight = is_lane_occupied(yield_direction, Route::Straight);
+            let conflict_left = is_lane_occupied(yield_direction, Route::Left);
+
+            if conflict_straight || conflict_left {
+                return true; // Stop: Standard right-of-way required.
+            }
+        }
+        if self.route == Route::Left {
+            let left_conflict = is_lane_occupied(yield_direction, Route::Left);
+            if left_conflict {
+                return true; // Stop: Standard right-of-way required.
+            }
         }
 
         // Passed all checks: The car does not need to wait for priority.
