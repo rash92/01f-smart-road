@@ -1323,12 +1323,13 @@ impl Vehicle {
         // Does the car need to stop due to an immediate physical obstruction?
         let collision_risk_imminent = all_vehicles.iter().any(|other_v| {
             // Apply Gridlock Tie-Breaker: Ignore slow/stopped cars if I am older (lower ID) or straight.
+            //TODO: not sure about id check is correct...
             if other_v.current_velocity == MIN_VELOCITY && self.id < other_v.id {
                 return false;
             }
-            // Ignore if I am straight and the other car is a slow turner
+            // Ignore if I am straight and the other car is a slow turner, not sure...
             if self.route == Route::Straight
-                && (other_v.route == Route::Left || other_v.route == Route::Right)
+                && other_v.route == Route::Left
                 && other_v.current_velocity <= (VelocityTier::Slow as i32)
             {
                 return false;
@@ -1345,7 +1346,7 @@ impl Vehicle {
         // --- 2. Priority Check ---
         // Does the car need to stop due to traffic rules (yielding)?
         // COMMITMENT RULE: Once inside the intersection, priority rules are ignored (p=false).
-        // TODO: maybe add a function check is passing the half intersection. then no longer need to check
+        // TODO: maybe add a function check is passing the standby postion andthe half intersection. then no longer need to check
         let priority_yield_required = if self.in_intersection {
             false // Car is committed; priority rules are disabled.
         } else {
