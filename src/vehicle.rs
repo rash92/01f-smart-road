@@ -230,18 +230,27 @@ impl Vehicle {
     /// Primary movement and logic update per frame.
     pub fn update(&mut self, all_vehicles: &[Vehicle], dt: Duration) {
         // --- 1. DETERMINE VELOCITY FOR THIS FRAME ---
-        // A. Check if the car MUST STOP due to collision or priority rules.
+        // TODO: A. Check if we should stop or give way by speed up
         if self.has_turned {
             // if just turned, have some small pause
             if self.last_turn.unwrap().elapsed() < Duration::from_millis(300) {
                 return;
             }
         }
-        // B. Change Speed if need
+        //TODO: B. Check if the car MUST STOP due to collision or priority rules. Or change speed if can give way fast
+        // --- B-1. Collision Check ---
         let should_stop = self.must_brake(all_vehicles, dt);
-        //let should_stop = false; // Always assume NO need to stop
+        // --- B-2. Priority Check ---
+        let priority_yield_required = self.should_wait(all_vehicles);
 
-        if should_stop {
+        // both stop move for now
+        if should_stop || priority_yield_required {
+            if priority_yield_required {
+                println!(
+                    "🚥 Vehicle {} at ({}, {}): ⚠️ Priority Yield",
+                    self.id, self.x, self.y
+                );
+            }
             // DECISION: BRAKE/STOP
             self.current_velocity = MIN_VELOCITY; // Set speed to 0
             println!(
@@ -249,10 +258,7 @@ impl Vehicle {
                 self.id, self.x, self.y
             );
         } else {
-            /*     println!(
-                "🚥 Vehicle {} at ({}, {}): ✅ Go/Clear",
-                self.id, self.x, self.y
-            ); */
+            // DECISION: GO (Assign appropriate speed based on traffic density and route)
             // Count all vehicles currently active
             let active_vehicle_count = all_vehicles.len();
 
@@ -266,35 +272,29 @@ impl Vehicle {
             }
         }
 
-        // --- 2. EXECUTE STATE CHANGES (Turn, then Move) ---
-
-        // A. Turn Check: Must run BEFORE movement. If a turn is executed,
-        if !self.has_turned {
-            self.check_and_apply_turn();
-        }
-
-        // B. Movement: Apply movement based on the velocity (0, 200, or 300) set above.
-        // If self.current_velocity is 0, the car moves 0 units.
-        self.move_the_car(dt, true);
-
-        // --- 3. Update Intersection State ---
-        // 3. Detect intersection  entry/exit(must run BEFORE movement and turning)
+        // --- 2. EXECUTE MOVEMENT AND STATE CHANGES  ---
+        // 2-A. entry/exit( must run before movement if not turned)
         if !self.has_turned && !self.in_intersection {
             self.check_intersection_entry();
         } else {
             self.check_intersection_exit(); // reset flag
         }
-
         // check intersection for straight again, need to check becase straight will never turn,
         // and once in intersection will never be set back to false
         if self.route == Route::Straight && self.in_intersection {
             self.check_intersection_exit(); // reset flag
         }
 
-        // 4. Check for and apply turn logic
+        // 2-B. Turn Check: Must run BEFORE movement. Updates self.direction if needed.
+        if !self.has_turned {
+            self.check_and_apply_turn();
+        }
+
+        // 2-c. Movement: Apply movement based on the velocity (0, 200, or 300) set above.
+        self.move_the_car(dt, true);
 
         // 5. Safety check
-        let can_move = self.is_safe_to_move(all_vehicles, dt, 20);
+        //let can_move = self.is_safe_to_move(all_vehicles, dt, 20);
         //println!("   can_move: {}", can_move);
 
         // TODO: debug only, maybe delete later: print potential collisions for ALL vehicles **
@@ -1173,7 +1173,7 @@ impl Vehicle {
         // 1. precheck,
         // TODO: not sure about precheck has_turn, this is temerary fix self blocked becase the priority check
         // TODO: still have to improve that closure function, self.is_standby_position function seems totally unecessary...
-        if self.has_turned {
+        if self.has_turned || !self.is_standby_position() {
             return false;
         }
 
@@ -1252,6 +1252,11 @@ impl Vehicle {
         let is_lane_occupied = |target_dir: Direction, target_route: Route| -> bool {
             let detection_zone = get_lane_detection_zone(target_dir, target_route);
             for v in all_vehicles.iter().filter(|v| v.id != self.id) {
+                // If the car has already turned, IGNORE it.
+                if v.has_turned {
+                    continue;
+                }
+
                 if v.get_rect().has_intersection(detection_zone) {
                     return true;
                 }
@@ -1274,7 +1279,7 @@ impl Vehicle {
 
                 let side_clearance_condition = !east_left_is_present
                     || !east_straight_is_present
-                    || !!north_left_is_present
+                    || !north_left_is_present
                     || !north_straight_is_present;
 
                 if south_left_occupied && side_clearance_condition {
@@ -1328,8 +1333,6 @@ impl Vehicle {
         if self.route == Route::Right {
             return false;
         }
-
-        // --- 1. Collision Check ---
         // Does the car need to stop due to an immediate physical obstruction?
         let collision_risk_imminent = all_vehicles.iter().any(|other_v| {
             /*  // Apply Gridlock Tie-Breaker: Ignore slow/stopped cars if I am older (lower ID) or straight.
@@ -1363,26 +1366,6 @@ impl Vehicle {
         // TODO: this not right now, above method is better
         // let collision_risk_imminent = !self.is_safe_to_move(all_vehicles, dt, 30);
 
-        // --- 2. Priority Check ---
-        // Does the car need to stop due to traffic rules (yielding)?
-        // COMMITMENT RULE: Once inside the intersection, priority rules are ignored (p=false).
-        // If the car is past the standby line, priority is DISABLED.
-        // The previous R check was clear, so we return FALSE (GO).
-        if !self.is_standby_position() {
-            return false;
-        }
-        let priority_yield_required = self.should_wait(all_vehicles);
-
-        if priority_yield_required {
-            // DECISION: WAIT
-            println!(
-                "🚥 Vehicle {} at ({}, {}): ⚠️ Priority Yield",
-                self.id, self.x, self.y
-            );
-            return true; // STOP
-        }
-
-        // Otherwise, the path is clear, and no yielding is required.
         false // GO
     }
 }
