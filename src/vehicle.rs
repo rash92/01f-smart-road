@@ -62,8 +62,8 @@ pub enum Route {
 //also makes it easy to do the multiply and divide by 7 stuff chris mentioned
 pub enum VelocityTier {
     Slow = 100,   // ~6px/frame at 60 FPS
-    Medium = 200, // ~12px/frame
-    Fast = 300,   // ~18px/frame
+    Medium = 300, // ~12px/frame
+    Fast = 500,   // ~18px/frame
 }
 
 #[derive(Clone)]
@@ -1088,11 +1088,17 @@ impl Vehicle {
         let dy = (rect1.y() - rect2.y()).abs() - (rect1.height() + rect2.height()) as i32 / 2;
 
         let distance = (dx.max(0).pow(2) + dy.max(0).pow(2)) as f32;
+        // debug
+        println!(
+            "⚠️ 💥 distance between car {} and {} is:{}",
+            self.id, other.id, distance
+        );
+
         distance.sqrt() < safety_margin as f32 && distance.sqrt() > 0.0
     }
 
     fn is_standby_position(&self) -> bool {
-        let standby_offset = 40;
+        let standby_offset = 0;
         let h = self.h as i32;
         let w = self.w as i32;
 
@@ -1167,7 +1173,7 @@ impl Vehicle {
         // 1. precheck,
         // TODO: not sure about precheck has_turn, this is temerary fix self blocked becase the priority check
         // TODO: still have to improve that closure function, self.is_standby_position function seems totally unecessary...
-        if self.route == Route::Right || !self.is_standby_position() || self.has_turned {
+        if self.has_turned {
             return false;
         }
 
@@ -1319,10 +1325,14 @@ impl Vehicle {
     }
 
     fn must_brake(&self, all_vehicles: &[Vehicle], dt: Duration) -> bool {
+        if self.route == Route::Right {
+            return false;
+        }
+
         // --- 1. Collision Check ---
         // Does the car need to stop due to an immediate physical obstruction?
         let collision_risk_imminent = all_vehicles.iter().any(|other_v| {
-            // Apply Gridlock Tie-Breaker: Ignore slow/stopped cars if I am older (lower ID) or straight.
+            /*  // Apply Gridlock Tie-Breaker: Ignore slow/stopped cars if I am older (lower ID) or straight.
             //TODO: not sure about id check is correct...
             if other_v.current_velocity == MIN_VELOCITY && self.id < other_v.id {
                 return false;
@@ -1333,11 +1343,21 @@ impl Vehicle {
                 && other_v.current_velocity <= (VelocityTier::Slow as i32)
             {
                 return false;
-            }
+            } */
 
             // Perform the physical sensor check
             self.is_collision_detected(other_v)
         });
+
+        if collision_risk_imminent {
+            // DECISION: Stop
+            println!(
+                "🚥 Vehicle {} at ({}, {}): 💥 Collision Risk",
+                self.id, self.x, self.y
+            );
+            // If there is a collision risk, STOP regardless of any other rule.
+            return true;
+        }
 
         // Test use is_safe_to_mov
         // TODO: this not right now, above method is better
@@ -1346,31 +1366,19 @@ impl Vehicle {
         // --- 2. Priority Check ---
         // Does the car need to stop due to traffic rules (yielding)?
         // COMMITMENT RULE: Once inside the intersection, priority rules are ignored (p=false).
-        // TODO: maybe add a function check is passing the standby postion andthe half intersection. then no longer need to check
-        let priority_yield_required = if self.in_intersection {
-            false // Car is committed; priority rules are disabled.
-        } else {
-            self.should_wait(all_vehicles) // Only check priority if still approaching the intersection.
-        };
+        // If the car is past the standby line, priority is DISABLED.
+        // The previous R check was clear, so we return FALSE (GO).
+        if !self.is_standby_position() {
+            return false;
+        }
+        let priority_yield_required = self.should_wait(all_vehicles);
 
-        // debug
         if priority_yield_required {
             // DECISION: WAIT
             println!(
                 "🚥 Vehicle {} at ({}, {}): ⚠️ Priority Yield",
                 self.id, self.x, self.y
             );
-        }
-        if collision_risk_imminent {
-            // DECISION: WAIT
-            println!(
-                "🚥 Vehicle {} at ({}, {}): 💥 Collision Risk",
-                self.id, self.x, self.y
-            );
-        }
-
-        // --- 3. Final Decision ---
-        if collision_risk_imminent || priority_yield_required {
             return true; // STOP
         }
 
