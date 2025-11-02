@@ -34,17 +34,36 @@ impl SmartIntersectionManager {
 
         // STEP 1: Update all vehicles with their assigned speeds
         let all_vehicles_snapshot = vehicles.clone(); // Clone once for all vehicles
+        let mut commands_to_execute: Vec<(u32, i32)> = Vec::new();
 
+        // --- STEP 1: Update all vehicles and COLLECT commands ---
         for vehicle in vehicles.iter_mut() {
-            // Update vehicle position and state
-            vehicle.update(&all_vehicles_snapshot, dt);
+            //  Update vehicle position and state, and capture the command issued by the vehicle
+            let command_option = vehicle.update(&all_vehicles_snapshot, dt);
+
+            if let Some(command) = command_option {
+                commands_to_execute.push(command); // Collects the (ID, New Speed) pair
+            }
 
             // Track velocity statistics
             frame_max_velocity = frame_max_velocity.max(vehicle.current_velocity as u32);
             frame_min_velocity = frame_min_velocity.min(vehicle.current_velocity as u32);
         }
 
-        // STEP 2: Detect close calls (safety distance violations)
+        // --- STEP 2: Execute Commands Globally ---
+        for (target_id, new_speed) in commands_to_execute {
+            // Find the vehicle with the target ID in the mutable vector
+            if let Some(target_vehicle) = vehicles.iter_mut().find(|v| v.id == target_id) {
+                // Log and execute the speed change command
+                println!(
+                    "   COMMAND EXECUTED: Vehicle {} commanded to speed {}.",
+                    target_id, new_speed
+                );
+                target_vehicle.current_velocity = new_speed;
+            }
+        }
+
+        // --- STEP 3 & Beyond: Global Stats and Cleanup ---
         for i in 0..vehicles.len() {
             for j in (i + 1)..vehicles.len() {
                 if vehicles[i].is_close_call(&vehicles[j], CLOSE_CALL_THRESHOLD) {
@@ -64,14 +83,14 @@ impl SmartIntersectionManager {
             );
         } */
 
-        // STEP 3: Update global statistics
+        // --- STEP 4: Update global statistics ---
         self.max_velocity_achieved = self.max_velocity_achieved.max(frame_max_velocity);
         if frame_min_velocity != u32::MAX {
             self.min_velocity_achieved = self.min_velocity_achieved.min(frame_min_velocity);
         }
         self.close_calls_count += close_calls_this_frame;
 
-        // STEP 4: Cleanup vehicles and collect exit statistics
+        // STEP 5: Cleanup vehicles and collect exit statistics
         let (cleared_count, min_time, max_time) = self.cleanup_vehicles(vehicles);
 
         self.vehicles_cleared_count += cleared_count as usize;
@@ -84,7 +103,7 @@ impl SmartIntersectionManager {
         }
         self.max_clearance_time = self.max_clearance_time.max(max_time);
 
-        // STEP 5: Debug - Print all vehicle details
+        // STEP 6: Debug - Print all vehicle details
         if !vehicles.is_empty() {
             println!(
                 "\n=== Current Vehicles on Screen Total:{} ===",

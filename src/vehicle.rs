@@ -62,8 +62,8 @@ pub enum Route {
 //also makes it easy to do the multiply and divide by 7 stuff chris mentioned
 pub enum VelocityTier {
     Slow = 100,   // ~6px/frame at 60 FPS
-    Medium = 300, // ~12px/frame
-    Fast = 500,   // ~18px/frame
+    Medium = 400, // ~12px/frame
+    Fast = 600,   // ~18px/frame
 }
 
 #[derive(Clone)]
@@ -228,13 +228,14 @@ impl Vehicle {
     }
 
     /// Primary movement and logic update per frame.
-    pub fn update(&mut self, all_vehicles: &[Vehicle], dt: Duration) {
+    // we return the command, and modify the speed in our manage_intersection
+    pub fn update(&mut self, all_vehicles: &[Vehicle], dt: Duration)-> Option<(u32, i32)> {
         // --- 1. DETERMINE VELOCITY FOR THIS FRAME ---
-        // TODO: A. Check if we should stop or give way by speed up
+        // TODO: still not fixed, need to improve should_wait function
         if self.has_turned {
             // if just turned, have some small pause
             if self.last_turn.unwrap().elapsed() < Duration::from_millis(300) {
-                return;
+                return None;
             }
         }
         //TODO: FIX: left/left can both stop becase collision brake, need to improve should_wait function
@@ -244,6 +245,7 @@ impl Vehicle {
         let priority_yield_required = self.should_wait(all_vehicles);
         
         let mut new_velocity = 0;
+        let mut conflict_command: Option<(u32, i32)> = None; 
         
         if should_stop {
             // BRAKE/STOP
@@ -259,10 +261,10 @@ impl Vehicle {
                 self.id, self.x, self.y
             );
            // This calculates the command, but we only apply MY speed for now.
-           // TODO: Cannot modify other vehicles.need to find a way to modify other car's speed
-           let (conflict_command, my_new_velocity) = self.resolve_priority_conflict(all_vehicles);
+           let (command, my_new_velocity) = self.resolve_priority_conflict(all_vehicles);
 
-           self.current_velocity = my_new_velocity;
+           new_velocity = my_new_velocity;
+           conflict_command = command;
            
         } else{
             // B-3 DECISION: GO (Assign appropriate speed based on traffic density and route)
@@ -299,7 +301,13 @@ impl Vehicle {
         }
 
         // 2-c. Movement: Apply movement based on the velocity (0, 200, or 300) set above.
-        self.move_the_car(dt, true);
+        // only move the car if no conflict 
+        if conflict_command.is_none() || self.current_velocity > MIN_VELOCITY {
+          self.move_the_car(dt, true);
+        }
+        
+        // Return the command so the manager can execute it globally,
+        conflict_command // <-- Returns None or Some((ID, Speed))
 
         // 5. Safety check
         //let can_move = self.is_safe_to_move(all_vehicles, dt, 20);
@@ -800,13 +808,15 @@ fn resolve_priority_conflict(&mut self, all_vehicles: &[Vehicle]) ->(Option<(u32
         
         if temp_other_v.time_to_clear < fastest_conflict_time {
             fastest_conflict_time = temp_other_v.time_to_clear;
-            conflict_id = other_v.id;
+            conflict_id = temp_other_v.id;
         }
     }
     
     // If no conflicts were found (e.g., they were yielding/slow), assume clear.
     if fastest_conflict_time == Duration::MAX {
        let my_new_velocity = VelocityTier::Fast as i32;
+        println!("  🚀 PRIORITY RESOLVED: GO! I {} am faster, my new Speed: {}", 
+          self.id, my_new_velocity);
         return (None, my_new_velocity);
     }
 
@@ -1255,7 +1265,7 @@ fn resolve_priority_conflict(&mut self, all_vehicles: &[Vehicle]) ->(Option<(u32
     }
 
     fn is_standby_position(&self) -> bool {
-        let standby_offset = 40;
+        let standby_offset = 0;
         let h = self.h as i32;
         let w = self.w as i32;
 
