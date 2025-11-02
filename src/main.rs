@@ -160,7 +160,7 @@ fn main() -> Result<(), String> {
                 }; */
 
                 let safe_speed = match route {
-                    Route::Left => VelocityTier::Slow as i32,
+                    Route::Left => VelocityTier::Medium as i32,
                     Route::Straight => VelocityTier::Medium as i32,
                     Route::Right => VelocityTier::Fast as i32,
                 };

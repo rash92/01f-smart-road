@@ -87,7 +87,7 @@ pub struct Vehicle {
     pub turn_x: i32,
     pub turn_y: i32,
     pub time_in_system: Duration,
-    pub time_to_clear: Duration, // Time needed to clear the intersection at current speed
+    pub time_to_clear: Duration, // Time needed to clear the intersection at current speed, use both exit and to center of intersection
     pub distance_to_clear: i32,  // Distance remaining to clear the intersection
 }
 
@@ -237,40 +237,48 @@ impl Vehicle {
                 return;
             }
         }
-        //TODO: B. Check if the car MUST STOP due to collision or priority rules. Or change speed if can give way fast
+        //TODO: FIX: left/left can both stop becase collision brake, need to improve should_wait function
         // --- B-1. Collision Check ---
         let should_stop = self.must_brake(all_vehicles, dt);
         // --- B-2. Priority Check ---
         let priority_yield_required = self.should_wait(all_vehicles);
-
-        // both stop move for now
-        if should_stop || priority_yield_required {
-            if priority_yield_required {
-                println!(
-                    "🚥 Vehicle {} at ({}, {}): ⚠️ Priority Yield",
-                    self.id, self.x, self.y
-                );
-            }
-            // DECISION: BRAKE/STOP
-            self.current_velocity = MIN_VELOCITY; // Set speed to 0
-            println!(
+        
+        let mut new_velocity = 0;
+        
+        if should_stop {
+            // BRAKE/STOP
+            new_velocity = MIN_VELOCITY;// Set speed to 0
+          /*   println!(
                 "🚥 Vehicle {} at ({}, {}): 🛑 BRAKE COMMAND ISSUED",
                 self.id, self.x, self.y
+            ); */
+        } else if priority_yield_required {
+            // Conditional Stop/Go 
+            println!(
+                "🚥 Vehicle {} at ({}, {}): ⚠️ Priority Yield",
+                self.id, self.x, self.y
             );
-        } else {
-            // DECISION: GO (Assign appropriate speed based on traffic density and route)
-            // Count all vehicles currently active
+           // This calculates the command, but we only apply MY speed for now.
+           // TODO: Cannot modify other vehicles.need to find a way to modify other car's speed
+           let (conflict_command, my_new_velocity) = self.resolve_priority_conflict(all_vehicles);
+
+           self.current_velocity = my_new_velocity;
+           
+        } else{
+            // B-3 DECISION: GO (Assign appropriate speed based on traffic density and route)
             let active_vehicle_count = all_vehicles.len();
 
             // 2. Density Check for (L/S only))
             if self.route != Route::Right {
                 if active_vehicle_count > TRAFFIC_DENSITY_THRESHOLD {
-                    self.current_velocity = VelocityTier::Medium as i32;
+                    new_velocity = VelocityTier::Medium as i32;
                 } else {
-                    self.current_velocity = VelocityTier::Fast as i32;
+                   new_velocity = VelocityTier::Fast as i32;
                 }
             }
         }
+        // B-4 APPLY FINAL SPEED
+        self.current_velocity = new_velocity;
 
         // --- 2. EXECUTE MOVEMENT AND STATE CHANGES  ---
         // 2-A. entry/exit( must run before movement if not turned)
@@ -668,32 +676,181 @@ impl Vehicle {
         self.last_turn = Some(Instant::now());
     }
 
-    /// Calculates the remaining distance and time required to clear the intersection.
-    /// Needs to be called by the SIM manager when the vehicle enters the intersection.
-    // TODO: not yet used
-    #[allow(dead_code)]
-    pub fn calculate_exit_metrics(&mut self, fps: f32) {
-        // Distance is calculated from the current leading edge to the intersection exit line.
+    // Calculates the remaining distance and time required to clear the intersection.
+    pub fn calculate_exit_intersection_metrics(&mut self) {
         let distance_to_exit: i32 = match self.direction {
-            Direction::North => self.y - ROAD_START_Y, // Distance from front (Y) to Y=310
-            Direction::South => ROAD_END_Y - (self.y + self.h as i32), // Distance from back (Y+H) to Y=490
-            Direction::East => ROAD_END_X - (self.x + self.w as i32), // Distance from back (X+W) to Y=490
-            Direction::West => self.x - ROAD_START_X as i32, // Distance from front (X) to X=310
-        }
-        .abs(); // Always a positive distance remaining
+            // North (Y-): Distance of TRAILING EDGE (y+h) to START_Y (300)
+            Direction::North => (self.y + self.h as i32) - ROAD_START_Y,
+            // South (Y+): Distance of TRAILING EDGE (y) to END_Y (600)
+            Direction::South => ROAD_END_Y - self.y,
+            // East (X+): Distance of TRAILING EDGE (x) to END_X (600)
+            Direction::East => ROAD_END_X - self.x,
+            // West (X-): Distance of TRAILING EDGE (x+w) to START_X (300)
+            Direction::West => (self.x + self.w as i32) - ROAD_START_X,
+        };
 
+        // 1. Store distance
         self.distance_to_clear = distance_to_exit;
 
-        // Time = Distance / Velocity
-        let velocity_fps = self.current_velocity as f32; // Velocity in pixels per frame
-        if velocity_fps > 0.0 {
-            let frames_needed = distance_to_exit as f32 / velocity_fps;
-            // Assuming 60 FPS update rate for conversion
-            self.time_to_clear = Duration::from_secs_f32(frames_needed / fps);
-        } else {
-            self.time_to_clear = Duration::MAX;
+        // 2. Calculate Time-to-Clear
+        if distance_to_exit > 0 {
+            // If the car has NOT exited, its distance is POSITIVE. We must calculate the time.
+            let velocity_px_per_sec = self.current_velocity as f32;
+
+            if velocity_px_per_sec > 0.0 {
+                let time_secs = distance_to_exit as f32 / velocity_px_per_sec;
+                self.time_to_clear = Duration::from_secs_f32(time_secs);
+                return;
+            }
+        }
+
+        // If distance <= 0 (already exited) or velocity is 0, set time to MINIMUM (0)
+        self.time_to_clear = Duration::ZERO;
+    }
+
+    
+    // Calculates the remaining distance and time required to clear the intersection conflict zone
+    pub fn calculate_cross_center_metrics(&mut self)  {
+        // Calculate signed distance to the entry/conflict line
+        let distance_to_eixt_conflict: i32 = match self.direction {
+            // North (Y-):Distance of TRAILING EDGE (y+h) to CENTER_Y (450)
+            Direction::North => (self.y + self.h as i32) - CENTER_Y,
+            // South (Y+): Distance of TRAILING EDGE (y+h) to to CENTER_Y (450)
+            Direction::South => CENTER_Y - self.y,
+            // East (X+): Distance of TRAILING EDGE (y+h) to CENTER_X (450)
+            Direction::East => CENTER_X - self.x,
+            // West (X-):Distance of TRAILING EDGE (y+h) to  to CENTER_X (450)
+            Direction::West => (self.x + self.w as i32) - CENTER_X,
+        };
+
+        // Time calculation
+        if distance_to_eixt_conflict > 0 {
+            // Car is BEFORE the conflict line (distance is positive)
+            let velocity_px_per_sec = self.current_velocity as f32;
+
+            if velocity_px_per_sec > 0.0 {
+                let time_secs = distance_to_eixt_conflict as f32 / velocity_px_per_sec;
+                self.time_to_clear = Duration::from_secs_f32(time_secs);
+                return;
+            }
+        }
+
+        // If distance <= 0 (already exit conflict zone) or stopped, return minimum time.
+        self.time_to_clear = Duration::ZERO;
+    }
+    
+// Assume get_lane_detection_zone is defined within this scope as a local function.
+
+fn resolve_priority_conflict(&mut self, all_vehicles: &[Vehicle]) ->(Option<(u32, i32)>, i32){
+    
+    // Define the assumed speed for time calculation if the car is currently stopped.
+    const CALC_VELOCITY: i32 = VelocityTier::Medium as i32; // 200 px/s
+    // const TIME_SAFETY_MARGIN: Duration = Duration::from_millis(200);
+
+    // --- 1. Calculate My Car's Exit Time (Time-to-Clear Intersection) ---
+    // We must temporarily use a non-zero speed (200) for calculation if currently stopped (0), 
+    // to avoid division by zero (gridlock).
+    let original_velocity = self.current_velocity;
+    if original_velocity == MIN_VELOCITY {
+        self.current_velocity = CALC_VELOCITY;
+    }
+
+    // Calculate time for MY car to fully clear the intersection EXIT boundary.
+    self.calculate_exit_intersection_metrics(); 
+    let my_time_to_clear = self.time_to_clear;
+
+    // Restore the vehicle's true stopped velocity state immediately after calculation.
+    self.current_velocity = original_velocity; 
+
+    // --- 2. Identify Conflicting Streams (Gather Targets) ---
+    let yield_direction = match self.direction {
+        Direction::North => Direction::West,
+        Direction::South => Direction::East,
+        Direction::East => Direction::North,
+        Direction::West => Direction::South, 
+    };
+    let mut conflicting_vehicles: Vec<&Vehicle> = Vec::new();
+    
+   // Helper function to find cars in the 2-lane conflicting zone
+    let find_conflicting_cars_2_lane = |target_dir: Direction| -> Vec<&Vehicle> {
+        // Use the new 2-lane wide sensor
+        let detection_zone = self.get_2_lane_detection_zone(target_dir); // Now self. is required if it's a Vehicle method
+        
+        // Find cars that are in the zone AND are moving (not already stopped/yielding)
+        all_vehicles.iter()
+            .filter(|v| {
+                if v.id == self.id || v.current_velocity <= MIN_VELOCITY || v.has_turned {
+                    return false;
+                }
+                v.get_rect().has_intersection(detection_zone)
+            })
+            .collect()
+    };
+    conflicting_vehicles.extend(find_conflicting_cars_2_lane(yield_direction));
+    
+    
+   // --- 3. Measure Fastest Conflict Time ---
+    let mut fastest_conflict_time = Duration::MAX;
+    let mut conflict_id =0;
+    
+    for other_v in conflicting_vehicles {
+        // NOTE: We only measure the time of cars that passed the 'moving' filter in get_conflicting_targets.
+        let mut temp_other_v = other_v.clone(); 
+        temp_other_v.calculate_cross_center_metrics(); 
+        
+        if temp_other_v.time_to_clear < fastest_conflict_time {
+            fastest_conflict_time = temp_other_v.time_to_clear;
+            conflict_id = other_v.id;
         }
     }
+    
+    // If no conflicts were found (e.g., they were yielding/slow), assume clear.
+    if fastest_conflict_time == Duration::MAX {
+       let my_new_velocity = VelocityTier::Fast as i32;
+        return (None, my_new_velocity);
+    }
+
+    // --- 4. Final Decision (Time Comparison) ---
+    
+    let my_new_velocity: i32;      
+    let conflict_new_velocity: i32;
+    
+    // A. Tie-breaker check (my_time_to_clear == fastest_conflict_time)
+   if my_time_to_clear == fastest_conflict_time {
+        if self.id < conflict_id {
+             // I'm older, I win 
+            my_new_velocity = VelocityTier::Fast as i32;
+            conflict_new_velocity = MIN_VELOCITY; 
+            println!("  🚀 PRIORITY RESOLVED: GO! Only because I {} am older. My new Speed: {}, Conflict ID {} New Speed: {}", 
+          self.id,my_new_velocity, conflict_id, conflict_new_velocity);
+        } else {
+             // I lose 
+            my_new_velocity = MIN_VELOCITY;
+            conflict_new_velocity = VelocityTier::Fast as i32;
+            println!("  🛑 PRIORITY RESOLVED: WAIT. Only because I {} am younger. My new Speed: {}, Conflict ID {} New Speed: {}", self.id,my_new_velocity, conflict_id, conflict_new_velocity); 
+        }
+    }
+   // B. Standard Time Comparison (I am faster)
+    else if my_time_to_clear < fastest_conflict_time {
+        my_new_velocity = VelocityTier::Fast as i32;
+        conflict_new_velocity = MIN_VELOCITY; 
+          println!("  🚀 PRIORITY RESOLVED: GO! Clears in {:?} vs Conflict arrives in {:?}. My new Speed: {}, Conflict ID {} New Speed: {}", 
+            my_time_to_clear, fastest_conflict_time, my_new_velocity, conflict_id, conflict_new_velocity);
+    }
+    // C. Conflict Wins (I am slower)
+     else { 
+        // Conflict arrives too soon; must wait.
+        my_new_velocity = MIN_VELOCITY;
+        conflict_new_velocity = VelocityTier::Fast as i32;
+        println!("  🛑 PRIORITY RESOLVED: WAIT. Too slow to clear. My new Speed: {}, Conflict ID {} New Speed: {}", 
+            my_new_velocity, conflict_id, conflict_new_velocity);
+    }
+    // Final Output Construction
+    // The conflict car is the threat, so we return the command to it.
+    let conflict_command = Some((conflict_id, conflict_new_velocity));
+    
+   return (conflict_command, my_new_velocity);
+}
 
     pub fn draw(&self, canvas: &mut Canvas<Window>, texture: &Texture) {
         let sprite_rect = match self.direction {
@@ -1089,16 +1246,16 @@ impl Vehicle {
 
         let distance = (dx.max(0).pow(2) + dy.max(0).pow(2)) as f32;
         // debug
-        println!(
+      /*   println!(
             "⚠️ 💥 distance between car {} and {} is:{}",
             self.id, other.id, distance
-        );
+        ); */
 
         distance.sqrt() < safety_margin as f32 && distance.sqrt() > 0.0
     }
 
     fn is_standby_position(&self) -> bool {
-        let standby_offset = 0;
+        let standby_offset = 40;
         let h = self.h as i32;
         let w = self.w as i32;
 
@@ -1168,17 +1325,9 @@ impl Vehicle {
         // If overlap, mean collide
         sensor_rect.has_intersection(other_rect)
     }
-
-    fn should_wait(&self, all_vehicles: &[Vehicle]) -> bool {
-        // 1. precheck,
-        // TODO: not sure about precheck has_turn, this is temerary fix self blocked becase the priority check
-        // TODO: still have to improve that closure function, self.is_standby_position function seems totally unecessary...
-        if self.has_turned || !self.is_standby_position() {
-            return false;
-        }
-
-        // Helper function to get the detection zone for a specific lane.
-        fn get_lane_detection_zone(direction_to_check: Direction, lane_route: Route) -> Rect {
+    
+     // Helper function to get the detection zone for a specific lane.
+    fn get_lane_detection_zone(&self,direction_to_check: Direction, lane_route: Route) -> Rect {
             // Queue length: Entire road approach (900 - 600 = 300)
             const DETECTION_LENGTH: i32 = (SCREEN_BOTTOM_Y - ROAD_END_Y) + (LANE_WIDTH as i32 * 2);
             const LANE_WIDTH_I32: i32 = LANE_WIDTH as i32;
@@ -1247,10 +1396,54 @@ impl Vehicle {
 
             Rect::new(x, y, w as u32, h as u32)
         }
+        
+        // This function should be defined inside the Vehicle impl block.
+    fn get_2_lane_detection_zone(&self,direction_to_check: Direction) -> Rect {
+        // Queue length: Entire road approach (900 - 600 = 300) + buffer (50*2=100)
+        const DETECTION_LENGTH: i32 = (SCREEN_BOTTOM_Y - ROAD_END_Y) + (LANE_WIDTH as i32 * 2);
+        const LANE_WIDTH_I32: i32 = LANE_WIDTH as i32;
+
+        // This logic defines a zone that is 2 lanes wide (100 units)
+        let (x, y, w, h) = match direction_to_check {
+                Direction::North => (
+                    CENTER_X,
+                    CENTER_Y - LANE_WIDTH_I32,
+                    LANE_WIDTH_I32 * 2,
+                    DETECTION_LENGTH,
+                ),
+                Direction::South => (
+                    CENTER_X - (LANE_WIDTH_I32 * 2),
+                    CENTER_Y - LANE_WIDTH_I32 - DETECTION_LENGTH,
+                    LANE_WIDTH_I32 * 2,
+                    DETECTION_LENGTH,
+                ),
+                Direction::East => (
+                    CENTER_X - LANE_WIDTH_I32 - DETECTION_LENGTH,
+                    CENTER_Y + LANE_WIDTH_I32,
+                    DETECTION_LENGTH,
+                    LANE_WIDTH_I32 * 2,
+                ),
+                Direction::West => (
+                    CENTER_X + LANE_WIDTH_I32,
+                    CENTER_Y - (LANE_WIDTH_I32 * 2),
+                    DETECTION_LENGTH,
+                    LANE_WIDTH_I32 * 2,
+                ),
+            };
+        Rect::new(x, y, w as u32, h as u32)
+    }
+
+    fn should_wait(&self, all_vehicles: &[Vehicle]) -> bool {
+        // 1. precheck,
+        // TODO: not sure about precheck has_turn, this is temerary fix self blocked becase the priority check
+        // TODO: still have to improve that closure function, self.is_standby_position function seems totally unecessary...
+        if self.has_turned || !self.is_standby_position() {
+            return false;
+        }
 
         // This closure calls the new specific geometry function
         let is_lane_occupied = |target_dir: Direction, target_route: Route| -> bool {
-            let detection_zone = get_lane_detection_zone(target_dir, target_route);
+            let detection_zone = self.get_lane_detection_zone(target_dir, target_route);
             for v in all_vehicles.iter().filter(|v| v.id != self.id) {
                 // If the car has already turned, IGNORE it.
                 if v.has_turned {
