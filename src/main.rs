@@ -269,6 +269,9 @@ fn main() -> Result<(), String> {
                 let speed = vehicle.current_velocity as i32;
                 max_velocity_achieved = max_velocity_achieved.max(speed);
                 min_velocity_achieved = min_velocity_achieved.min(speed);
+                if vehicle.waiting {
+                    min_velocity_achieved = 0;
+                }
             }
 
             // STEP 2: Cleanup and Stat Collection
