@@ -136,24 +136,24 @@ impl Vehicle {
 
     /// Check if vehicle is still on screen
     pub fn is_on_screen(&self) -> bool {
-        !(self.x < -100
-            || self.x > SCREEN_RIGHT_X + 100
-            || self.y < -100
-            || self.y > SCREEN_BOTTOM_Y + 100)
+        // Allow vehicle to fully leave the screen
+        match self.direction {
+            Direction::North => self.y > -50,
+            Direction::South => self.y < 850,
+            Direction::East => self.x < 850,
+            Direction::West => self.x > -50,
+        }
     }
 
     /// Draw the vehicle
     pub fn draw(&self, canvas: &mut Canvas<Window>, texture: &Texture) {
-        // Use start_direction for sprite selection since sprites don't rotate
-        let src_rect = match self.start_direction {
-            Direction::North => Rect::new(0, 0, 20, 40),
-            Direction::South => Rect::new(20, 0, 20, 40),
-            Direction::East => Rect::new(40, 0, 40, 20),
-            Direction::West => Rect::new(80, 0, 40, 20),
+        let sprite_rect = match self.direction {
+            Direction::North => Rect::new(0, 0, 64, 64),
+            Direction::South => Rect::new(128, 0, 64, 64),
+            Direction::East => Rect::new(64, 0, 64, 64),
+            Direction::West => Rect::new(192, 0, 64, 64),
         };
-
-        let dest_rect = Rect::new(self.x, self.y, self.w, self.h);
-        let _ = canvas.copy(texture, Some(src_rect), Some(dest_rect));
+        let _ = canvas.copy(texture, Some(sprite_rect), Some(Rect::new(self.x, self.y, self.w, self.h)));
     }
 
     /// Check if at intersection
