@@ -239,6 +239,8 @@ impl Vehicle {
             }
         }
         //TODO: FIX: left/left can both stop becase collision brake, need to improve should_wait function
+        //TODO: FIX: If the car got assign to the new Speed and allow to go, 
+        // TODO: then should ignore the msut_brake cehck and just go, maybe need to add a toggle to check 
         // --- B-1. Collision Check ---
         let should_stop = self.must_brake(all_vehicles, dt);
         // --- B-2. Priority Check ---
@@ -723,11 +725,11 @@ impl Vehicle {
         let distance_to_eixt_conflict: i32 = match self.direction {
             // North (Y-):Distance of TRAILING EDGE (y+h) to CENTER_Y (450)
             Direction::North => (self.y + self.h as i32) - CENTER_Y,
-            // South (Y+): Distance of TRAILING EDGE (y+h) to to CENTER_Y (450)
+            // South (Y+): Distance of TRAILING EDGE (y) to to CENTER_Y (450)
             Direction::South => CENTER_Y - self.y,
-            // East (X+): Distance of TRAILING EDGE (y+h) to CENTER_X (450)
+            // East (X+): Distance of TRAILING EDGE (x) to CENTER_X (450)
             Direction::East => CENTER_X - self.x,
-            // West (X-):Distance of TRAILING EDGE (y+h) to  to CENTER_X (450)
+            // West (X-):Distance of TRAILING EDGE (x+w) to  to CENTER_X (450)
             Direction::West => (self.x + self.w as i32) - CENTER_X,
         };
 
@@ -786,10 +788,20 @@ fn resolve_priority_conflict(&mut self, all_vehicles: &[Vehicle]) ->(Option<(u32
         
         // Find cars that are in the zone AND are moving (not already stopped/yielding)
         all_vehicles.iter()
+            // A. Must not check self.
             .filter(|v| {
-                if v.id == self.id || v.current_velocity <= MIN_VELOCITY || v.has_turned {
-                    return false;
-                }
+                if v.id == self.id {
+                return false;
+            }
+            // B. Only check cars that are NOT traveling in my direction. 
+            if v.start_direction == self.start_direction {
+                return false;
+            }
+            
+            // C. Must be actively moving (not already stopped/yielding) AND not committed to turn.
+            if v.current_velocity <= MIN_VELOCITY || v.has_turned {
+                return false;
+            }
                 v.get_rect().has_intersection(detection_zone)
             })
             .collect()
@@ -804,6 +816,10 @@ fn resolve_priority_conflict(&mut self, all_vehicles: &[Vehicle]) ->(Option<(u32
     for other_v in conflicting_vehicles {
         // NOTE: We only measure the time of cars that passed the 'moving' filter in get_conflicting_targets.
         let mut temp_other_v = other_v.clone(); 
+        
+        // Temporarily set the other car's speed to the STANDARD CALCULATION speed. 
+        temp_other_v.current_velocity = CALC_VELOCITY;
+        
         temp_other_v.calculate_cross_center_metrics(); 
         
         if temp_other_v.time_to_clear < fastest_conflict_time {
@@ -815,8 +831,8 @@ fn resolve_priority_conflict(&mut self, all_vehicles: &[Vehicle]) ->(Option<(u32
     // If no conflicts were found (e.g., they were yielding/slow), assume clear.
     if fastest_conflict_time == Duration::MAX {
        let my_new_velocity = VelocityTier::Fast as i32;
-        println!("  🚀 PRIORITY RESOLVED: GO! I {} am faster, my new Speed: {}", 
-          self.id, my_new_velocity);
+        println!("  🚀 PRIORITY RESOLVED: GO! I {} am faster,Clears in {:?} vs Conflict clear in {:?}. my new Speed: {}", 
+          self.id, my_time_to_clear, fastest_conflict_time,my_new_velocity);
         return (None, my_new_velocity);
     }
 
@@ -831,20 +847,20 @@ fn resolve_priority_conflict(&mut self, all_vehicles: &[Vehicle]) ->(Option<(u32
              // I'm older, I win 
             my_new_velocity = VelocityTier::Fast as i32;
             conflict_new_velocity = MIN_VELOCITY; 
-            println!("  🚀 PRIORITY RESOLVED: GO! Only because I {} am older. My new Speed: {}, Conflict ID {} New Speed: {}", 
-          self.id,my_new_velocity, conflict_id, conflict_new_velocity);
+            println!("  🚀 PRIORITY RESOLVED: GO! Only because I {} am older. Clears in {:?} vs Conflict clear in {:?}.  My new Speed: {}, Conflict ID {} New Speed: {}", 
+          self.id, my_time_to_clear, fastest_conflict_time,my_new_velocity, conflict_id, conflict_new_velocity);
         } else {
              // I lose 
             my_new_velocity = MIN_VELOCITY;
             conflict_new_velocity = VelocityTier::Fast as i32;
-            println!("  🛑 PRIORITY RESOLVED: WAIT. Only because I {} am younger. My new Speed: {}, Conflict ID {} New Speed: {}", self.id,my_new_velocity, conflict_id, conflict_new_velocity); 
+            println!("  🛑 PRIORITY RESOLVED: WAIT. Only because I {} am younger. Clears in {:?} vs Conflict clear in {:?}. My new Speed: {}, Conflict ID {} New Speed: {}", self.id, my_time_to_clear, fastest_conflict_time,my_new_velocity, conflict_id, conflict_new_velocity); 
         }
     }
    // B. Standard Time Comparison (I am faster)
     else if my_time_to_clear < fastest_conflict_time {
         my_new_velocity = VelocityTier::Fast as i32;
         conflict_new_velocity = MIN_VELOCITY; 
-          println!("  🚀 PRIORITY RESOLVED: GO! Clears in {:?} vs Conflict arrives in {:?}. My new Speed: {}, Conflict ID {} New Speed: {}", 
+          println!("  🚀 PRIORITY RESOLVED: GO! Clears in {:?} vs Conflict clear in {:?}. My new Speed: {}, Conflict ID {} New Speed: {}", 
             my_time_to_clear, fastest_conflict_time, my_new_velocity, conflict_id, conflict_new_velocity);
     }
     // C. Conflict Wins (I am slower)
@@ -852,8 +868,8 @@ fn resolve_priority_conflict(&mut self, all_vehicles: &[Vehicle]) ->(Option<(u32
         // Conflict arrives too soon; must wait.
         my_new_velocity = MIN_VELOCITY;
         conflict_new_velocity = VelocityTier::Fast as i32;
-        println!("  🛑 PRIORITY RESOLVED: WAIT. Too slow to clear. My new Speed: {}, Conflict ID {} New Speed: {}", 
-            my_new_velocity, conflict_id, conflict_new_velocity);
+        println!("  🛑 PRIORITY RESOLVED: WAIT. Too slow to clear. Clears in {:?} vs Conflict clear in {:?}.  My new Speed: {}, Conflict ID {} New Speed: {}", 
+            my_time_to_clear, fastest_conflict_time,my_new_velocity, conflict_id, conflict_new_velocity);
     }
     // Final Output Construction
     // The conflict car is the threat, so we return the command to it.
@@ -1538,18 +1554,12 @@ fn resolve_priority_conflict(&mut self, all_vehicles: &[Vehicle]) ->(Option<(u32
         }
         // Does the car need to stop due to an immediate physical obstruction?
         let collision_risk_imminent = all_vehicles.iter().any(|other_v| {
-            /*  // Apply Gridlock Tie-Breaker: Ignore slow/stopped cars if I am older (lower ID) or straight.
+             // Apply Gridlock Tie-Breaker: Ignore slow/stopped cars if I am older (lower ID) or straight.
             //TODO: not sure about id check is correct...
-            if other_v.current_velocity == MIN_VELOCITY && self.id < other_v.id {
+            // Ignore if I am straight and the other car is a slow turner, not sure...
+            if  other_v.route == Route::Left && other_v.current_velocity < MIN_VELOCITY {
                 return false;
             }
-            // Ignore if I am straight and the other car is a slow turner, not sure...
-            if self.route == Route::Straight
-                && other_v.route == Route::Left
-                && other_v.current_velocity <= (VelocityTier::Slow as i32)
-            {
-                return false;
-            } */
 
             // Perform the physical sensor check
             self.is_collision_detected(other_v)
