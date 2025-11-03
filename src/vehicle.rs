@@ -86,7 +86,7 @@ impl Position{
 pub enum VelocityTier {
     Slow = 7,
     Medium = 70,
-    Fast = 250, // made this lower to make testing easier but ok to leave as 490 so 7 * medium
+    Fast = 200, // made this lower to make testing easier but ok to leave as 490 so 7 * medium
 }
 
 #[derive(Clone, Debug)]
@@ -216,7 +216,7 @@ impl Vehicle {
 
         // should only enter intersection if it's safe, if this hits then something went wrong and can call it a close call/ crash.
         if !self.is_safe_to_move(all_vehicles.clone(), dt, 2){
-            println!("close call!")
+            return
         }
 
         self.update_position(self.calculate_new_position(self.current_velocity as f32, dt));
@@ -225,8 +225,8 @@ impl Vehicle {
 
     /// Checks if the vehicle has crossed the intersection start boundary.
     fn check_intersection_entry(&mut self) {
-        let safety = self.h as i32;
-        // let safety = 0;
+        // let safety = self.h as i32;
+        let safety = 0;
         let entry_detected = match self.direction {
             // bit of extra safety, consider in intersection if within one carlength from intersection
             Direction::North => self.y <= ROAD_END_Y + safety,
@@ -243,11 +243,12 @@ impl Vehicle {
     }
 
     fn check_at_intersection(&self) -> bool{
+        let safety = (1.2 * self.h as f32) as i32;
         let entry_detected = match self.direction {
-            Direction::North => self.y <= ROAD_END_Y,
-            Direction::South => self.y + self.h as i32 >= ROAD_START_Y,
-            Direction::East => self.x + self.w as i32 >= ROAD_START_X,
-            Direction::West => self.x <= ROAD_END_X,
+            Direction::North => self.y <= ROAD_END_Y + safety,
+            Direction::South => self.y + self.h as i32 >= ROAD_START_Y - safety,
+            Direction::East => self.x + self.w as i32 >= ROAD_START_X - safety,
+            Direction::West => self.x <= ROAD_END_X + safety,
         };
 
         entry_detected
@@ -258,14 +259,25 @@ impl Vehicle {
         Rect::new(self.x, self.y, self.w, self.h)
     }
 
-    /// Gets the center point as f32
-    pub fn center_f32(&self) -> (f32, f32) {
-        (self.x as f32 + self.w as f32 / 2.0, self.y as f32 + self.h as f32 / 2.0)
-    }
+    // return is bool for if it's an emergency (crash or close call) if both move and bool for if self can move if other stays still
+    pub fn emergency_check(&self, other: &Vehicle, dt: Duration) -> (bool, bool){
+        // at least 1 to find current and next frame
+        let emergency_frames = 1;
+        let own_trajectory = self.get_trajectory(self.current_velocity, dt, emergency_frames);
+        let other_trajectory = other.get_trajectory(other.current_velocity, dt, emergency_frames);
+        let can_move = !own_trajectory[1].0.is_overlapping(&other_trajectory[0].0, 0);
 
-    // Gets the center point as i32, not sure why we want f32 when pixels have to be ints anyway?
-    pub fn center_i32(&self) -> (i32,i32) {
-        (self.x + self.w as i32/2, self.y + self.h as i32/2)
+        for t in 0..=emergency_frames as usize{
+            if self.id != other.id && own_trajectory[t].0.is_overlapping(&other_trajectory[t].0, 0){
+                if t==0{
+                    println!("crash! between \n{:?} and \n {:?} at \n {:?} and \n {:?}", (self.id, self.route, self.start_direction), (other.id, other.route, other.start_direction), self.get_position(), other.get_position());
+                } else {
+                    println!("close call! between \n {:?} and \n {:?} at \n {:?} and \n {:?}", (self.id, self.route, self.start_direction), (other.id, other.route, other.start_direction), self.get_position(), other.get_position());
+                }
+                return (true, can_move)
+            }
+        }
+        (false, true)
     }
 
     fn calculate_turn_point(direction: Direction, route: Route) -> (i32, i32){
@@ -457,8 +469,9 @@ impl Vehicle {
         }
     }
 
+    // considered using this to get cars to not stop until they're at the intersection but as is brings back collisions
     pub fn space_before_intersection(&self, all_vehicles: Vec<Vehicle>) -> bool{
-       !self.in_intersection && all_vehicles.into_iter().filter(|vehicle| vehicle.same_lane(self) && vehicle.time_in_system > self.time_in_system).all(|vehicle| vehicle.in_intersection)
+       !self.check_at_intersection() && !self.in_intersection && all_vehicles.into_iter().filter(|vehicle| vehicle.same_lane(self) && vehicle.time_in_system > self.time_in_system && !vehicle.in_intersection).all(|vehicle| !vehicle.check_at_intersection())
     }
 
     pub fn same_lane(&self, other: &Vehicle) -> bool{
@@ -471,24 +484,15 @@ impl Vehicle {
         self.time_in_system > other.time_in_system
     }
 
+
+
     pub fn will_collide(&self, other: &Vehicle, time_per_frame: Duration, frames: u32) -> bool {
-
-
         let own_trajectory = self.get_trajectory(self.current_velocity, time_per_frame, frames);
         let other_trajectory = other.get_trajectory(other.current_velocity, time_per_frame, frames);
-
-
-
-        if own_trajectory[0].0.is_overlapping(&other_trajectory[0].0, 0){
-            println!("crash! between {:?} at \n {:?} and \n {:?} at \n {:?}", self, own_trajectory[0].0, other,  other_trajectory[0].0);
-        }
-
-        if own_trajectory[1].0.is_overlapping(&other_trajectory[1].0, 0){
-            println!("Close call! between {:?} and {:?} at {:?} and {:?}", (self.id, self.route), (other.id, other.route), own_trajectory[1].0, other_trajectory[1].0)
-        }
-
-        if own_trajectory[2].0.is_overlapping(&other_trajectory[2].0, 0){
-            println!("near miss! between {:?} and {:?} at {:?} and {:?}", (self.id, self.route), (other.id, other.route), own_trajectory[2].0, other_trajectory[2].0)
+        let (is_emergency, can_move) = self.emergency_check(other, time_per_frame);
+        if is_emergency{
+            println!("emergency! should i move? {}", can_move);
+            return !can_move
         }
 
         // don't check against self, and give priority to cars that spawned first to avoid gridlock
@@ -570,7 +574,7 @@ impl Vehicle {
 
 
     pub fn is_safe_to_move(&self, all_vehicles: Vec<Vehicle>, time_per_frame: Duration, frames: u32) -> bool {
-         !self.get_potential_collision_vehicles(all_vehicles).iter().any(|vehicle| self.will_collide(vehicle, time_per_frame, frames))
+        self.space_before_intersection(all_vehicles.clone()) || !self.get_potential_collision_vehicles(all_vehicles).iter().any(|vehicle| self.will_collide(vehicle, time_per_frame, frames))
     }
 
 }
