@@ -13,12 +13,11 @@ use std::time::{Duration, Instant};
 use constants::*;
 use stats::{display_statistics, display_stats_overlay};
 use vehicle::{Direction, Route, Vehicle, VelocityTier};
-use smart_intersection::SmartIntersectionManager;
 
 // TODO: Collision Avoidance(smart_intersection.rs), Animation impliment
 fn main() -> Result<(), String> {
     let mut rng = rand::thread_rng(); // Changed this from rand::rng()
-    let mut sim_manager = SmartIntersectionManager::new();
+
 
     // Initialize SDL2 context and video subsystem
     let sdl_context = sdl2::init()?;
@@ -255,10 +254,6 @@ fn main() -> Result<(), String> {
                 // Clean up empty queue entries (optional, but good practice)
                 spawn_queues.retain(|_, count| *count > 0);
             }
-
-            // STEP 0: Run the Smart Intersection Manager (SIM)
-            // The SIM adjusts the current_velocity of vehicles to avoid collisions.
-            // sim_manager.update_vehicle_speeds(&mut vehicles);
 
             // STEP 1: Apply physics movement and update stats
             // NOTE: Without the SIM manager, vehicles move at their default speed

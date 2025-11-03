@@ -57,6 +57,7 @@ pub struct Position {
     y: i32,
     w: u32,
     h: u32,
+    direction: Direction,
 }
 
 impl Position{
@@ -70,7 +71,7 @@ impl Position{
         !(self.x + (self.w as i32) + safety <= other.x ||
         self.x >= other.x + (other.w as i32) + safety ||
         self.y >= other.y + (other.h as i32) + safety ||
-        self.y + (self.h as i32) + safety < other.y)
+        self.y + (self.h as i32) + safety <= other.y)
 
 
     }
@@ -85,10 +86,10 @@ impl Position{
 pub enum VelocityTier {
     Slow = 7,
     Medium = 70,
-    Fast = 200, // made this lower to make testing easier but ok to leave as 490 so 7 * medium
+    Fast = 250, // made this lower to make testing easier but ok to leave as 490 so 7 * medium
 }
 
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub struct Vehicle {
     // pub rect: Rect,
     pub x: i32,
@@ -135,8 +136,8 @@ impl Vehicle {
             route,
             has_turned: false,
             in_intersection: false,
-            turn_x,
-            turn_y,
+            turn_x: turn_x - w as i32/2,
+            turn_y: turn_y - h as i32/2,
             time_in_system: Duration::ZERO,
             time_to_clear: Duration::ZERO,
             distance_to_clear: 0,
@@ -145,7 +146,19 @@ impl Vehicle {
     }
 
     pub fn get_position(&self) -> Position{
-        Position { x: self.x, y: self.y, w: self.w, h: self.h }
+        Position { x: self.x, y: self.y, w: self.w, h: self.h, direction: self.direction }
+    }
+
+
+    pub fn update_position(&mut self, new_position: Position){
+        self.x = new_position.x;
+        self.y = new_position.y;
+        self.w = new_position.w;
+        self.h = new_position.h;
+        if self.direction != new_position.direction{
+            self.direction = new_position.direction;
+            self.has_turned = true;
+        }
     }
 
     pub fn can_spawn(
@@ -188,13 +201,12 @@ impl Vehicle {
         // 1. Update time in system
         self.time_in_system += dt;
         self.calculate_exit_metrics(1.0/dt.as_secs_f32());
-        // 2. Calculate movement distance (pixels = speed * time)
-        let speed_px_per_sec = self.current_velocity as i32 as f32;
-        let distance_moved = (speed_px_per_sec * dt.as_secs_f32()).round() as i32;
+        let secs_to_pass_intersection = (INTERSECTION_END - INTERSECTION_START) as f32/ self.current_velocity as f32;
+        let frames_to_pass_intersection = (secs_to_pass_intersection / dt.as_secs_f32()).ceil() as u32;
 
         // 3. Detect intersection entry (must run BEFORE movement and turning)
         if !self.in_intersection {
-            if !self.is_safe_to_move(all_vehicles.clone(), dt, 80){
+            if !self.is_safe_to_move(all_vehicles.clone(), dt, frames_to_pass_intersection){
                 self.waiting = true;
                 return;
             }
@@ -202,30 +214,35 @@ impl Vehicle {
             self.check_intersection_entry();
         }
 
-        // 4. Check for and apply turn logic
-        if !self.has_turned {
-            self.check_and_apply_turn();
+        // should only enter intersection if it's safe, if this hits then something went wrong and can call it a close call/ crash.
+        if !self.is_safe_to_move(all_vehicles.clone(), dt, 2){
+            println!("close call!")
         }
 
-        // 5. apply movement
-        // ideally this should never activate as when it leaves intersection it should be safe
-        if !self.is_safe_to_move(all_vehicles.clone(), dt, 10){
-            self.waiting = true;
-            // println!("detected unsafe to move within intersection, about to crash");
-            return
-        }
-        self.waiting = false;
-        match self.direction {
-            Direction::North => self.y -= distance_moved,
-            Direction::South => self.y += distance_moved,
-            Direction::East => self.x += distance_moved,
-            Direction::West => self.x -= distance_moved,
-        }
+        self.update_position(self.calculate_new_position(self.current_velocity as f32, dt));
 
     }
 
     /// Checks if the vehicle has crossed the intersection start boundary.
     fn check_intersection_entry(&mut self) {
+        let safety = self.h as i32;
+        // let safety = 0;
+        let entry_detected = match self.direction {
+            // bit of extra safety, consider in intersection if within one carlength from intersection
+            Direction::North => self.y <= ROAD_END_Y + safety,
+            Direction::South => self.y + self.h as i32 >= ROAD_START_Y - safety,
+            Direction::East => self.x + self.w as i32 >= ROAD_START_X - safety,
+            Direction::West => self.x <= ROAD_END_X + safety,
+        };
+
+        if entry_detected {
+            // println!("entered intersection at: {:?}", self.get_position());
+            self.in_intersection = true;
+            // self.current_velocity = 500;
+        }
+    }
+
+    fn check_at_intersection(&self) -> bool{
         let entry_detected = match self.direction {
             Direction::North => self.y <= ROAD_END_Y,
             Direction::South => self.y + self.h as i32 >= ROAD_START_Y,
@@ -233,10 +250,7 @@ impl Vehicle {
             Direction::West => self.x <= ROAD_END_X,
         };
 
-        if entry_detected {
-            self.in_intersection = true;
-            self.current_velocity = 500;
-        }
+        entry_detected
     }
 
     /// Creates an SDL Rect from the vehicle's f32 position for rendering/collision
@@ -253,37 +267,6 @@ impl Vehicle {
     pub fn center_i32(&self) -> (i32,i32) {
         (self.x + self.w as i32/2, self.y + self.h as i32/2)
     }
-
-    //TODO: May want to check when it's exited the intersection as
-    //after that it's safe and no longer need to check for potential collisions
-    // fn check_intersection_exit(&mut self){
-
-    // }
-
-    /// Checks if the vehicle has reached its pre-calculated turning coordinate
-    /// and applies the turn when its center passes the turn point.
-    fn check_and_apply_turn(&mut self) {
-        if self.check_turn() {
-            // Snap center to exact lane center
-
-            self.x = self.turn_x - (self.w as i32)/2;
-            self.y = self.turn_y - (self.h as i32)/2;
-            // Apply the turn (updates direction and swaps width/height if needed)
-            self.apply_turn();
-        }
-    }
-
-    fn check_turn(&self) -> bool{
-
-        // Define small rectangle around turn point (10x10 region)
-        let turn_region = Rect::new(self.turn_x - 5, self.turn_y - 5, 10, 10);
-
-        // Check if car's center is in turn region
-        let center = self.get_rect().center();
-
-        turn_region.contains_point(center)
-    }
-
 
     fn calculate_turn_point(direction: Direction, route: Route) -> (i32, i32){
         let lane = LANE_WIDTH as i32;
@@ -311,7 +294,7 @@ impl Vehicle {
                 CENTER_Y - lane * 2 - CENTER_LANE_OFFSET,
             ), // South -> West (right lane) (325,325)
             (Direction::South, Route::Straight) => (
-                CENTER_X + lane - CENTER_LANE_OFFSET,
+                CENTER_X - lane - CENTER_LANE_OFFSET,
                 CENTER_Y + lane - CENTER_LANE_OFFSET,
             ), // Straight lane center (475,475)
 
@@ -379,26 +362,6 @@ impl Vehicle {
 
     }
 
-    // TODO:Optional change to Use a Rotation Queue, dont swapping the dimentions, simply update the movement direction.
-    /// Performs the rotation and updates the direction and dimensions.
-    fn apply_turn(&mut self) {
-        self.direction = self.end_direction;
-
-        // Swap width/height if we flipped between vertical <-> horizontal
-        let (w, h) = (self.w, self.h); // Read from struct fields
-        if (w > h && matches!(self.direction, Direction::North | Direction::South))
-            || (h > w && matches!(self.direction, Direction::East | Direction::West))
-        {
-
-            let (center_x, center_y) = self.center_i32();
-            self.x = center_x - (h as i32) / 2;
-            self.y = center_y - (w as i32) / 2;
-
-            // Swap w and h in the struct
-            std::mem::swap(&mut self.w, &mut self.h);
-        }
-        self.has_turned = true;
-    }
 
     /// Calculates the remaining distance and time required to clear the intersection.
     /// Needs to be called by the SIM manager when the vehicle enters the intersection.
@@ -431,17 +394,6 @@ impl Vehicle {
         }
     }
 
-    /// Public getter for direction
-    pub fn direction(&self) -> Direction {
-        self.direction
-    }
-
-    /// Public getter for route
-    // TODO: not yet used
-    #[allow(dead_code)]
-    pub fn route(&self) -> Route {
-        self.route
-    }
 
     pub fn draw(&self, canvas: &mut Canvas<Window>, texture: &Texture) {
         let sprite_rect = match self.direction {
@@ -457,7 +409,7 @@ impl Vehicle {
     pub fn is_on_screen(&self) -> bool {
         let rect = self.get_rect();
         // Allow vehicle to fully leave the screen
-        match self.direction() {
+        match self.direction {
             Direction::North => rect.y() > -50,
             Direction::South => rect.y() < 850,
             Direction::East => rect.x() < 850,
@@ -488,7 +440,7 @@ impl Vehicle {
 
     pub fn get_potential_collision_vehicles(&self, all_vehicles: Vec<Vehicle>) -> Vec<Vehicle>{
         // get a vec of all the vehicles it might collide with based on direction and route
-        match self.route(){
+        match self.route{
             Route::Right => vec![],
             Route::Left => all_vehicles.into_iter().filter(|vehicle|
                 vehicle.id != self.id
@@ -505,24 +457,53 @@ impl Vehicle {
         }
     }
 
+    pub fn space_before_intersection(&self, all_vehicles: Vec<Vehicle>) -> bool{
+       !self.in_intersection && all_vehicles.into_iter().filter(|vehicle| vehicle.same_lane(self) && vehicle.time_in_system > self.time_in_system).all(|vehicle| vehicle.in_intersection)
+    }
+
+    pub fn same_lane(&self, other: &Vehicle) -> bool{
+        self.id != other.id && self.start_direction == other.start_direction && self.route == other.route
+    }
+
+    pub fn has_priority(&self, other: &Vehicle) -> bool{
+
+        // thought i might need something more complicated but this seems to work
+        self.time_in_system > other.time_in_system
+    }
+
     pub fn will_collide(&self, other: &Vehicle, time_per_frame: Duration, frames: u32) -> bool {
 
-        // don't check against self, and give priority to cars that spawned first to avoid gridlock
-        if self.id == other.id || (self.time_in_system > other.time_in_system){
-            return false
-        }
 
         let own_trajectory = self.get_trajectory(self.current_velocity, time_per_frame, frames);
         let other_trajectory = other.get_trajectory(other.current_velocity, time_per_frame, frames);
-        for t in 0..own_trajectory.len(){
+
+
+
+        if own_trajectory[0].0.is_overlapping(&other_trajectory[0].0, 0){
+            println!("crash! between {:?} at \n {:?} and \n {:?} at \n {:?}", self, own_trajectory[0].0, other,  other_trajectory[0].0);
+        }
+
+        if own_trajectory[1].0.is_overlapping(&other_trajectory[1].0, 0){
+            println!("Close call! between {:?} and {:?} at {:?} and {:?}", (self.id, self.route), (other.id, other.route), own_trajectory[1].0, other_trajectory[1].0)
+        }
+
+        if own_trajectory[2].0.is_overlapping(&other_trajectory[2].0, 0){
+            println!("near miss! between {:?} and {:?} at {:?} and {:?}", (self.id, self.route), (other.id, other.route), own_trajectory[2].0, other_trajectory[2].0)
+        }
+
+        // don't check against self, and give priority to cars that spawned first to avoid gridlock
+        if self.id == other.id || (self.has_priority(other)){
+            return false
+        }
+        for t in 1..own_trajectory.len(){
             let own_position = own_trajectory[t].0;
             let other_position = other_trajectory[t].0;
-
-            if own_position.is_overlapping(&other_position, 0){
-                if t < 3 && self.start_direction != other.start_direction{
-                    println!("got close! {} and {} in {} frames", self.id, other.id, t);
-                    println!("positions: {:#?} and {:#?}", own_position, other_position);
-                }
+            let other_position_prev = other_trajectory[t-1].0;
+            if own_position.is_overlapping(&other_position, 0) || own_position.is_overlapping(&other_position_prev, 0){
+                // if t < 3 && self.start_direction != other.start_direction{
+                //     println!("got close! {} and {} in {} frames", self.id, other.id, t);
+                //     println!("positions: {:#?} and {:#?}", own_position, other_position);
+                // }
                 return true
             }
         };
@@ -572,23 +553,24 @@ impl Vehicle {
         // check if going to turn or already turned/ not turning
         if time_after_turn > 0.0 && time_to_turn_point > 0.0{
             match end_direction{
-                Direction::North => Position{x: turn_x, y: turn_y - (velocity * time_after_turn) as i32, w: self.h, h: self.w},
-                Direction::South => Position{x: turn_x, y: turn_y + (velocity * time_after_turn) as i32, w: self.h, h: self.w},
-                Direction::East => Position{x: turn_x + (velocity * time_after_turn) as i32, y: turn_y, w: self.h, h: self.w},
-                Direction::West => Position{x: turn_x - (velocity * time_after_turn) as i32, y: turn_y, w: self.h, h: self.w},
+                Direction::North => Position{x: turn_x, y: turn_y - (velocity * time_after_turn) as i32, w: self.h, h: self.w, direction: end_direction},
+                Direction::South => Position{x: turn_x, y: turn_y + (velocity * time_after_turn) as i32, w: self.h, h: self.w, direction: end_direction},
+                Direction::East => Position{x: turn_x + (velocity * time_after_turn) as i32, y: turn_y, w: self.h, h: self.w, direction: end_direction},
+                Direction::West => Position{x: turn_x - (velocity * time_after_turn) as i32, y: turn_y, w: self.h, h: self.w, direction: end_direction},
             }
         } else{
             match direction{
-                Direction::North => Position{x: start_x, y: start_y - (velocity * time.as_secs_f32()) as i32, w: self.w, h: self.h},
-                Direction::South => Position{x: start_x,y: start_y + (velocity * time.as_secs_f32()) as i32, w: self.w, h: self.h},
-                Direction::East => Position{x: start_x + (velocity * time.as_secs_f32()) as i32, y: start_y, w: self.w, h: self.h},
-                Direction::West => Position{x: start_x - (velocity * time.as_secs_f32()) as i32, y: start_y, w: self.w, h: self.h},
+                Direction::North => Position{x: start_x, y: start_y - (velocity * time.as_secs_f32()) as i32, w: self.w, h: self.h, direction},
+                Direction::South => Position{x: start_x,y: start_y + (velocity * time.as_secs_f32()) as i32, w: self.w, h: self.h, direction},
+                Direction::East => Position{x: start_x + (velocity * time.as_secs_f32()) as i32, y: start_y, w: self.w, h: self.h, direction},
+                Direction::West => Position{x: start_x - (velocity * time.as_secs_f32()) as i32, y: start_y, w: self.w, h: self.h, direction},
             }
         }
     }
 
+
     pub fn is_safe_to_move(&self, all_vehicles: Vec<Vehicle>, time_per_frame: Duration, frames: u32) -> bool {
-        !self.get_potential_collision_vehicles(all_vehicles).iter().any(|vehicle| self.will_collide(vehicle, time_per_frame, frames))
+         !self.get_potential_collision_vehicles(all_vehicles).iter().any(|vehicle| self.will_collide(vehicle, time_per_frame, frames))
     }
 
 }

@@ -1,149 +1,149 @@
-// TODO: Collision Avoidance,
-// TODO: This is the central intelligence deciding global traffic flow.
-// TODO: No single car should control the intersection. It needs access to all other vehicles' states simultaneously to schedule passage.
+// // TODO: Collision Avoidance,
+// // TODO: This is the central intelligence deciding global traffic flow.
+// // TODO: No single car should control the intersection. It needs access to all other vehicles' states simultaneously to schedule passage.
 
-// ideas: Need to limit how quickly you can spawn cars, need to have some gaps for cars in other directions to fit through.
+// // ideas: Need to limit how quickly you can spawn cars, need to have some gaps for cars in other directions to fit through.
 
-// maybe allow cars to speed up/ slow down so cars always enter intersection on a specific beat.
+// // maybe allow cars to speed up/ slow down so cars always enter intersection on a specific beat.
 
-// more realistic: Cars stop before the intersection until there's a clear path
-// made edits to vehicle.rs to add methods that will be useful. Probably want a struct here that contains all vehicles with methods to do various checks. e.g. slow down all vehicles in a lane simultaneously if car in front has to slow down.
+// // more realistic: Cars stop before the intersection until there's a clear path
+// // made edits to vehicle.rs to add methods that will be useful. Probably want a struct here that contains all vehicles with methods to do various checks. e.g. slow down all vehicles in a lane simultaneously if car in front has to slow down.
 
-// think i want some extra fields in vehicle struct, instead of just direction and how it's turning, want starting direction, ending direction and/or current direction maybe?
-
-
-// TODO: add id to vehicle, check and apply turn -> split so i can use check turn in calculating trajectory.
-// direction is being used as both starting and current direction, separate them out?
+// // think i want some extra fields in vehicle struct, instead of just direction and how it's turning, want starting direction, ending direction and/or current direction maybe?
 
 
-use crate::constants::*;
-use crate::vehicle::{Vehicle, Direction, VelocityTier};
+// // TODO: add id to vehicle, check and apply turn -> split so i can use check turn in calculating trajectory.
+// // direction is being used as both starting and current direction, separate them out?
 
-pub struct SmartIntersectionManager {}
 
-impl SmartIntersectionManager {
-    pub fn new() -> Self {
-        SmartIntersectionManager {}
-    }
+// use crate::constants::*;
+// use crate::vehicle::{Vehicle, Direction, VelocityTier};
 
-    /// Helper to get grid coordinates from pixel coordinates
-    fn get_grid_coords(x: f32, y: f32) -> (i32, i32) {
-        ((x / GRID_SIZE as f32).floor() as i32, (y / GRID_SIZE as f32).floor() as i32)
-    }
+// pub struct SmartIntersectionManager {}
 
-    /// Helper to check if a vehicle's center is in the core collision zone
-    fn is_in_collision_zone(vehicle: &Vehicle) -> bool {
-        let (cx, cy) = vehicle.center_f32();
-        let (grid_x, grid_y) = Self::get_grid_coords(cx, cy);
+// impl SmartIntersectionManager {
+//     pub fn new() -> Self {
+//         SmartIntersectionManager {}
+//     }
 
-        grid_x >= COLLISION_ZONE_START_GRID && grid_x <= COLLISION_ZONE_END_GRID &&
-        grid_y >= COLLISION_ZONE_START_GRID && grid_y <= COLLISION_ZONE_END_GRID
-    }
+//     /// Helper to get grid coordinates from pixel coordinates
+//     fn get_grid_coords(x: f32, y: f32) -> (i32, i32) {
+//         ((x / GRID_SIZE as f32).floor() as i32, (y / GRID_SIZE as f32).floor() as i32)
+//     }
 
-    /// This is the NEW "brain" function.
-    /// It's called ONCE at spawn to find a safe "cruising speed".
-    // pub fn find_safe_spawn_speed(
-    //     &self,
-    //     new_vehicle: &Vehicle, // A "ghost" vehicle to test paths
-    //     all_vehicles: &[Vehicle],
-    // ) -> Option<i32> {
+//     /// Helper to check if a vehicle's center is in the core collision zone
+//     fn is_in_collision_zone(vehicle: &Vehicle) -> bool {
+//         let (cx, cy) = vehicle.center_f32();
+//         let (grid_x, grid_y) = Self::get_grid_coords(cx, cy);
 
-    //     // Define the speeds to test, from fastest to slowest
-    //     let speeds_to_test = [
-    //         VelocityTier::Fast as i32,
-    //         VelocityTier::Medium as i32,
-    //         VelocityTier::Slow as i32,
-    //     ];
+//         grid_x >= COLLISION_ZONE_START_GRID && grid_x <= COLLISION_ZONE_END_GRID &&
+//         grid_y >= COLLISION_ZONE_START_GRID && grid_y <= COLLISION_ZONE_END_GRID
+//     }
 
-    //     for speed in speeds_to_test.iter() {
-    //         let mut ghost = new_vehicle.clone();
-    //         ghost.current_velocity = *speed; // Set test speed
+//     /// This is the NEW "brain" function.
+//     /// It's called ONCE at spawn to find a safe "cruising speed".
+//     // pub fn find_safe_spawn_speed(
+//     //     &self,
+//     //     new_vehicle: &Vehicle, // A "ghost" vehicle to test paths
+//     //     all_vehicles: &[Vehicle],
+//     // ) -> Option<i32> {
 
-    //         let predicted_path = self.predict_path_in_collision_zone(&ghost, ghost.current_velocity);
-    //         let mut collision_found = false;
+//     //     // Define the speeds to test, from fastest to slowest
+//     //     let speeds_to_test = [
+//     //         VelocityTier::Fast as i32,
+//     //         VelocityTier::Medium as i32,
+//     //         VelocityTier::Slow as i32,
+//     //     ];
 
-    //         for other in all_vehicles.iter() {
-    //             // Get the *other* car's reserved path (based on its cruising_speed)
-    //             let other_path = self.predict_path_in_collision_zone(other, other.cruising_speed);
+//     //     for speed in speeds_to_test.iter() {
+//     //         let mut ghost = new_vehicle.clone();
+//     //         ghost.current_velocity = *speed; // Set test speed
 
-    //             if self.paths_collide_in_time(&predicted_path, &other_path) {
-    //                 collision_found = true;
-    //                 break; // This speed is unsafe, try the next slowest
-    //             }
-    //         }
+//     //         let predicted_path = self.predict_path_in_collision_zone(&ghost, ghost.current_velocity);
+//     //         let mut collision_found = false;
 
-    //         if !collision_found {
-    //             return Some(*speed); // Found a safe speed!
-    //         }
-    //     }
+//     //         for other in all_vehicles.iter() {
+//     //             // Get the *other* car's reserved path (based on its cruising_speed)
+//     //             let other_path = self.predict_path_in_collision_zone(other, other.cruising_speed);
 
-    //     // No speed was safe
-    //     None
-    // }
+//     //             if self.paths_collide_in_time(&predicted_path, &other_path) {
+//     //                 collision_found = true;
+//     //                 break; // This speed is unsafe, try the next slowest
+//     //             }
+//     //         }
 
-    // basic letter of the audit spawn speed
+//     //         if !collision_found {
+//     //             return Some(*speed); // Found a safe speed!
+//     //         }
+//     //     }
 
-    /// This function is now ONLY for same-lane following (Rule 'e').
-    /// It returns the speed the vehicle should be at *this frame*.
-    pub fn update_vehicle_speed(&self, vehicle: &Vehicle, all_vehicles: &[Vehicle]) -> i32 {
-        let mut min_dist = i32::MAX;
-        let mut front_vehicle_speed = None;
+//     //     // No speed was safe
+//     //     None
+//     // }
 
-        for other in all_vehicles.iter().filter(|v| {
-            v.id != vehicle.id && v.direction == vehicle.direction && v.route() == vehicle.route()
-        }) {
-            let distance = match vehicle.direction {
-                Direction::North => vehicle.y - other.y,
-                Direction::South => other.y - vehicle.y,
-                Direction::East => vehicle.x - other.x,
-                Direction::West => other.x - vehicle.x,
-            };
+//     // basic letter of the audit spawn speed
 
-            if distance > 0 && distance < min_dist {
-                min_dist = distance;
-                front_vehicle_speed = Some(other.current_velocity);
-            }
-        }
+//     /// This function is now ONLY for same-lane following (Rule 'e').
+//     /// It returns the speed the vehicle should be at *this frame*.
+//     pub fn update_vehicle_speed(&self, vehicle: &Vehicle, all_vehicles: &[Vehicle]) -> i32 {
+//         let mut min_dist = i32::MAX;
+//         let mut front_vehicle_speed = None;
 
-        // If we are too close, slow down to match the car in front.
-        if min_dist < (SAFE_DISTANCE + vehicle.h as i32) {
-            return front_vehicle_speed.unwrap_or(0).max(MIN_VEHICLE_SPEED);
-        }
+//         for other in all_vehicles.iter().filter(|v| {
+//             v.id != vehicle.id && v.direction == vehicle.direction && v.route == vehicle.route
+//         }) {
+//             let distance = match vehicle.direction {
+//                 Direction::North => vehicle.y - other.y,
+//                 Direction::South => other.y - vehicle.y,
+//                 Direction::East => vehicle.x - other.x,
+//                 Direction::West => other.x - vehicle.x,
+//             };
 
-        // Otherwise, return to your assigned cruising speed
-        vehicle.cruising_speed
-    }
+//             if distance > 0 && distance < min_dist {
+//                 min_dist = distance;
+//                 front_vehicle_speed = Some(other.current_velocity);
+//             }
+//         }
 
-    /// Predicts the (grid_x, grid_y, frame_count) path *within the collision zone*
-    fn predict_path_in_collision_zone(&self, vehicle: &Vehicle, speed: i32) -> Vec<(i32, i32, u32)> {
-        // ... (This function remains the same as our last version, with the center_f32() fix)
-        // ... (Make sure to use the 8-frame buffer in paths_collide_in_time)
+//         // If we are too close, slow down to match the car in front.
+//         if min_dist < (SAFE_DISTANCE + vehicle.h as i32) {
+//             return front_vehicle_speed.unwrap_or(0).max(MIN_VEHICLE_SPEED);
+//         }
 
-        let mut path = Vec::new();
-        let mut sim_vehicle = vehicle.clone(); // Simulate on a copy
+//         // Otherwise, return to your assigned cruising speed
+//         vehicle.cruising_speed
+//     }
 
-        // Fix: Use speed, not current_velocity
-        let speed_px_per_frame = speed as f32;
+//     /// Predicts the (grid_x, grid_y, frame_count) path *within the collision zone*
+//     fn predict_path_in_collision_zone(&self, vehicle: &Vehicle, speed: i32) -> Vec<(i32, i32, u32)> {
+//         // ... (This function remains the same as our last version, with the center_f32() fix)
+//         // ... (Make sure to use the 8-frame buffer in paths_collide_in_time)
 
-        for frame in 1..120 {
-            let (sim_center_x, sim_center_y) = sim_vehicle.center_f32();
-            let (grid_x, grid_y) = Self::get_grid_coords(sim_center_x, sim_center_y);
+//         let mut path = Vec::new();
+//         let mut sim_vehicle = vehicle.clone(); // Simulate on a copy
 
-            // ... (rest of the function is the same)
-        }
-        path
-    }
+//         // Fix: Use speed, not current_velocity
+//         let speed_px_per_frame = speed as f32;
 
-    /// Checks if two predicted paths have any overlapping (cell, frame) tuples
-    fn paths_collide_in_time(&self, path_a: &[(i32, i32, u32)], path_b: &[(i32, i32, u32)]) -> bool {
-        for (ax, ay, at) in path_a {
-            for (bx, by, bt) in path_b {
-                // Use the 8-frame buffer we discussed
-                if ax == bx && ay == by && at.abs_diff(*bt) < 8 {
-                    return true; // Collision!
-                }
-            }
-        }
-        false // No collision
-    }
-}
+//         for frame in 1..120 {
+//             let (sim_center_x, sim_center_y) = sim_vehicle.center_f32();
+//             let (grid_x, grid_y) = Self::get_grid_coords(sim_center_x, sim_center_y);
+
+//             // ... (rest of the function is the same)
+//         }
+//         path
+//     }
+
+//     /// Checks if two predicted paths have any overlapping (cell, frame) tuples
+//     fn paths_collide_in_time(&self, path_a: &[(i32, i32, u32)], path_b: &[(i32, i32, u32)]) -> bool {
+//         for (ax, ay, at) in path_a {
+//             for (bx, by, bt) in path_b {
+//                 // Use the 8-frame buffer we discussed
+//                 if ax == bx && ay == by && at.abs_diff(*bt) < 8 {
+//                     return true; // Collision!
+//                 }
+//             }
+//         }
+//         false // No collision
+//     }
+// }
