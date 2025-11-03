@@ -1,17 +1,30 @@
 use crate::constants::{INTERSECTION_START, LANE_WIDTH, SAFE_DISTANCE, VEHICLE_MAX};
 use crate::vehicle::{Direction, Route, Vehicle, VelocityTier};
 use sdl2::rect::Point;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
-// A tile coordinate (col, row) for the 6x6 grid
+// A tile coordinate (col, row) for the 6x6 grid 
 type Tile = (i32, i32);
-// A reservation (tick_number, col, row)
-type Reservation = (u64, i32, i32);
+// A reservation (tick_number, col, row) 
+// We will store reservations by Tile for faster lookup
+type ReservationMap = HashMap<Tile, HashSet<u64>>;
+
+// This plan is stored in the Vehicle struct once calculated
+#[derive(Clone, Debug, Copy)]
+pub struct VehiclePlan {
+    pub entry_tick: u64, // The tick number this vehicle will enter its first tile
+    pub approach_speed: VelocityTier, // The speed to use while approaching
+}
+
+// Internal helper struct to describe a path's collision points
+struct PathInfo {
+    // (Tile, Ticks from entry)
+    collision_points: Vec<(Tile, u64)>,
+}
 
 pub struct SmartIntersection {
-    // Stores (tick_number, tile_x, tile_y)
-    // A tile is "reserved" if it's in this set.
-    reservations: HashSet<Reservation>,
+    // Stores which tick a tile is reserved for 
+    reservations: ReservationMap,
     frame_counter: u64,
     current_tick: u64,
 }
@@ -19,275 +32,239 @@ pub struct SmartIntersection {
 impl SmartIntersection {
     pub fn new() -> Self {
         SmartIntersection {
-            reservations: HashSet::new(),
+            reservations: HashMap::new(),
             frame_counter: 0,
             current_tick: 0,
         }
     }
 
     /// The main AI "thinking" function.
-    /// This is called every frame, but the logic only runs on a 25-frame "tick".
     pub fn update_vehicle_speeds(&mut self, vehicles: &mut [Vehicle]) {
         self.frame_counter += 1;
-
-        // --- Only think on the 25-frame tick ---
+        // --- Only think on the 25-frame tick --- 
         if self.frame_counter % 25 != 0 {
-            return; // Not a tick frame, cars continue at their committed speed
+            // Not a tick frame, just apply intra-lane safety
+            self.apply_intra_lane_safety(vehicles);
+            return;
         }
 
         self.current_tick += 1;
+        let current_tick = self.current_tick;
 
         // 1. Clean up old reservations
-        let current_tick = self.current_tick;
-        self.reservations
-            .retain(|(tick, _, _)| *tick >= current_tick);
+        for reserved_ticks in self.reservations.values_mut() {
+            reserved_ticks.retain(|&tick| tick >= current_tick);
+        }
 
-        // 2. Plan and reserve paths
-        let mut new_reservations = HashSet::new();
+        // 2. Plan paths for new, approaching vehicles
+        let mut new_reservations_this_tick: ReservationMap = HashMap::new();
 
-        // Sort vehicles by distance to intersection.
+        // We must sort vehicles by distance so the one in front plans first.
         let mut vehicle_indices: Vec<usize> = (0..vehicles.len()).collect();
-        vehicle_indices
-            .sort_by_key(|&i| vehicles[i].distance_to_enter_intersection() as u32);
+        vehicle_indices.sort_by_key(|&i| {
+            // We only care about sorting vehicles that are *about to plan*.
+            if vehicles[i].plan.is_none() && vehicles[i].is_near_intersection() {
+                vehicles[i].distance_to_enter_intersection() as u32
+            } else {
+                u32::MAX // Put already-planned vehicles at the back
+            }
+        });
+        
+        for i in vehicle_indices {
+            let vehicle = &mut vehicles[i];
+            // Plan path only ONCE when vehicle is near and has no plan
+            if vehicle.plan.is_none() && vehicle.is_near_intersection() {
+                let (plan, reservations) = self.find_clear_path(
+                    vehicle,
+                    current_tick,
+                    &self.reservations, // Check old reservations
+                    &new_reservations_this_tick, // Check reservations from this tick
+                );
+
+                vehicle.plan = Some(plan);
+                
+                // Add these new reservations to our temporary map
+                // so the *next* car in this loop can see them.
+                for (tile, tick) in reservations {
+                    new_reservations_this_tick
+                        .entry(tile)
+                        .or_default()
+                        .insert(tick);
+                }
+            }
+        }
+
+        // 3. Commit all new reservations for this tick to the permanent map
+        for (tile, ticks) in new_reservations_this_tick {
+            self.reservations
+                .entry(tile)
+                .or_default()
+                .extend(ticks);
+        }
+
+        // 4. Apply all logic (Intra-lane + Inter-lane)
+        self.apply_intra_lane_safety(vehicles);
+    }
+
+    /// Finds the *earliest* tick a vehicle can pass the intersection
+    /// by checking a "fast" (Medium) and "slow" path.
+    fn find_clear_path(
+        &self,
+        vehicle: &Vehicle,
+        current_tick: u64,
+        all_reservations: &ReservationMap,
+        new_reservations: &ReservationMap, // <-- ADD THIS
+    ) -> (VehiclePlan, Vec<(Tile, u64)>) {
+        let path_info =
+            self.get_path_info(vehicle.original_direction(), vehicle.route());
+
+        // A car at Medium (2px/f) takes 50 frames (2 ticks) to cross 100px.
+        const TICKS_TO_ENTRY_AT_MEDIUM: u64 = 2;
+        // A car at Slow (1px/f) takes 100 frames (4 ticks) to cross 100px.
+        const TICKS_TO_ENTRY_AT_SLOW: u64 = 4;
+
+        let mut delay_ticks = 0;
+        
+        loop {
+            // This loop now checks distinct paths:
+            // 1. delay_ticks = 0: Try Medium speed (arrives in 2 ticks)
+            // 2. delay_ticks = 1: Try Slow speed (arrives in 4 ticks)
+            // 3. delay_ticks = 2: Try Slow speed + 1 tick delay (arrives in 5 ticks)
+            // etc.
+            let (proposed_entry_tick, proposed_speed) = if delay_ticks == 0 {
+                // 1. First, try the Medium speed path
+                (current_tick + TICKS_TO_ENTRY_AT_MEDIUM, VelocityTier::Medium)
+            } else {
+                // 2. If that failed, try the Slow speed path, adding extra delay
+                (current_tick + TICKS_TO_ENTRY_AT_SLOW + (delay_ticks - 1), VelocityTier::Slow)
+            };
+
+            let mut has_collision = false;
+            let mut proposed_reservations = Vec::new();
+
+            // Check this path's collision points against the global reservation list
+            for (tile, ticks_from_entry) in &path_info.collision_points {
+                let arrival_tick = proposed_entry_tick + *ticks_from_entry;
+
+                // Check if this (tile, tick) combo is already taken
+                let is_in_all = all_reservations
+                    .get(tile)
+                    .map_or(false, |ticks| ticks.contains(&arrival_tick));
+                
+                let is_in_new = new_reservations
+                    .get(tile)
+                    .map_or(false, |ticks| ticks.contains(&arrival_tick));
+
+                if is_in_all || is_in_new {
+                    has_collision = true;
+                    break; // This path is blocked, try again
+                }
+                
+                // We return a Vec, as the caller will merge it.
+                proposed_reservations.push((*tile, arrival_tick));
+            }
+
+            if !has_collision {
+                // Success! Found a clear path.
+                let plan = VehiclePlan {
+                    entry_tick: proposed_entry_tick,
+                    approach_speed: proposed_speed,
+                };
+                return (plan, proposed_reservations);
+            }
+
+            // Collision detected, try again
+            delay_ticks += 1;
+        }
+    }
+
+    /// This function applies speeds based on BOTH intra-lane (rear-end)
+    /// safety and the long-term intersection plan.
+    fn apply_intra_lane_safety(&self, vehicles: &mut [Vehicle]) {
+        let vehicle_indices: Vec<usize> = (0..vehicles.len()).collect();
 
         for i in vehicle_indices {
-            // --- FIX FOR E0502: Perform read-only checks first ---
-            
-            // 1. Set a base planned speed
+            // --- A. INTER-LANE (Intersection) Logic ---
+            // Determine the "planned" speed first.
             let mut planned_speed = VelocityTier::Medium;
 
-            // 2. Perform intra-lane safety check (rear-ending) using immutable borrows
-            if let Some(ahead_v) = self.find_vehicle_ahead(&vehicles[i], &vehicles, i) {
+            if vehicles[i].has_cleared_intersection() {
+                planned_speed = VelocityTier::Fast;
+            } else if let Some(plan) = vehicles[i].plan {
+                
+                // NEW LOGIC:
+                // If we have a plan, follow its approach speed
+                // *until* we reach the intersection.
+                if vehicles[i].is_near_intersection() && !vehicles[i].in_intersection {
+                     // We are in the 100px approach zone,
+                     // so use the speed from the plan.
+                    planned_speed = plan.approach_speed;
+                }
+                // Once `in_intersection` becomes true, this `if`
+                // will be false, and speed defaults back to Medium.
+                
+            }
+            // else: no plan yet (too far away), proceed at Medium.
+
+            // --- B. INTRA-LANE (Rear-end) Logic ---
+            // This logic overrides the plan if a car is in front.
+            let mut final_speed = planned_speed;
+            if let Some(ahead_v) =
+                self.find_vehicle_ahead(&vehicles[i], &vehicles, i)
+            {
                 let min_safe_dist = SAFE_DISTANCE + VEHICLE_MAX as i32;
                 let distance = vehicles[i].get_distance_to_vehicle(ahead_v);
 
                 if distance < min_safe_dist {
-                    // Adopt the speed of the vehicle ahead, or our current speed, whichever is slower.
-                    planned_speed = ahead_v.current_velocity.min(planned_speed);
+                    // Adopt the speed of the vehicle ahead, or our planned speed,
+                    // whichever is slower.
+                    final_speed = ahead_v.current_velocity.min(planned_speed);
                 }
             }
-            
-            // --- Now we can safely get the mutable borrow ---
-            let vehicle = &mut vehicles[i];
-            vehicle.current_velocity = planned_speed; // Apply the speed from the safety check
 
-            // A. Handle simple cases (fast exit or safe right turn)
-            if vehicle.has_cleared_intersection() {
-                vehicle.current_velocity = VelocityTier::Fast;
-                continue;
-            }
-            if vehicle.route() == Route::Right {
-                vehicle.current_velocity = VelocityTier::Medium; // Always safe
-                continue;
-            }
-            
-            // B. If intra-lane check forced a stop, don't let intersection logic speed it up
-            if vehicle.current_velocity == VelocityTier::Stop {
-                continue;
-            }
-
-            // C. Get the vehicle's path for intersection planning
-            let path = self.get_vehicle_path(vehicle.original_direction(), vehicle.route());
-
-            let (planning_tile, next_tile) =
-                match self.get_planning_tiles(vehicle, &path) {
-                    Some(tiles) => tiles,
-                    None => {
-                        // Not near/in intersection.
-                        // Intra-lane check has already set speed, so just continue.
-                        continue;
-                    }
-                };
-
-            // D. Plan the car's speed for the NEXT tick
-            let (reserved_slot, new_speed) = self.plan_next_move(
-                planning_tile,
-                next_tile,
-                &self.reservations,
-                &new_reservations,
-            );
-
-            // Final speed is the MINIMUM of the (intra-lane) planned_speed and the (inter-lane) new_speed
-            vehicle.current_velocity = vehicle.current_velocity.min(new_speed);
-            new_reservations.insert(reserved_slot);
+            vehicles[i].current_velocity = final_speed;
         }
-
-        // 3. Commit all new reservations for this tick
-        self.reservations.extend(new_reservations);
     }
 
-    /// The "Brain". Decides a vehicle's speed and returns its (reservation_slot, new_speed)
-    fn plan_next_move(
-        &self,
-        planning_tile: Tile,
-        next_tile: Tile,
-        all_reservations: &HashSet<Reservation>,
-        new_reservations: &HashSet<Reservation>,
-    ) -> (Reservation, VelocityTier) {
-        
-        let next_tick = self.current_tick + 1;
-        let (plan_x, plan_y) = planning_tile;
-        let (next_x, next_y) = next_tile;
-
-        // --- Slot 1: Try to move at MEDIUM speed ---
-        // This reserves the *next* tile for the next tick, as 2px/frame * 25 frames = 50px
-        let medium_slot = (next_tick, next_x, next_y);
-        if !all_reservations.contains(&medium_slot)
-            && !new_reservations.contains(&medium_slot)
-        {
-            // Success! Path is clear for medium speed.
-            return (medium_slot, VelocityTier::Medium);
-        }
-
-        // --- Slot 2: Try to move at SLOW speed ---
-        // This reserves the *current* tile for the next tick, as 1px/frame * 25 frames = 25px
-        // The car will still be mostly in its "planning_tile".
-        let slow_slot = (next_tick, plan_x, plan_y);
-        if !all_reservations.contains(&slow_slot) && !new_reservations.contains(&slow_slot)
-        {
-            // Success! Can "wait" in its current tile by moving slowly.
-            return (slow_slot, VelocityTier::Slow);
-        }
-
-        // --- Slot 3: Must STOP (Last Resort) ---
-        // Both Medium and Slow slots are taken. Stop and re-reserve the current tile.
-        let stop_slot = (next_tick, plan_x, plan_y);
-        return (stop_slot, VelocityTier::Stop);
-    }
-
-    /// Gets the current tile and next tile for planning.
-    fn get_planning_tiles(
-        &self,
-        vehicle: &Vehicle,
-        path: &Vec<Tile>,
-    ) -> Option<(Tile, Tile)> {
-        if path.is_empty() {
-            return None;
-        }
-
-        if vehicle.in_intersection {
-            let (current_col, current_row) = self.get_tile_from_pos(vehicle.rect.center());
-
-            // Find current position in path
-            if let Some(current_index) =
-                path.iter().position(|&tile| tile == (current_col, current_row))
-            {
-                if current_index + 1 < path.len() {
-                    // We are in the grid and have a next tile
-                    return Some(((current_col, current_row), path[current_index + 1]));
-                } else {
-                    // We are on the *last* tile of the path, no next tile to plan for
-                    // "Wait" on this last tile until we clear.
-                    return Some(((current_col, current_row), (current_col, current_row)));
-                }
-            }
-            // Fallback: Car is "in" but not centered on a tile (e.g., turning).
-            // Find the *closest* tile on its path.
-            if let Some(closest_tile) = path.iter().min_by_key(|(px, py)| {
-                let tile_center_x = INTERSECTION_START + *px * 50 + 25;
-                let tile_center_y = INTERSECTION_START + *py * 50 + 25;
-                let vehicle_center = vehicle.rect.center();
-                let dx = vehicle_center.x() - tile_center_x;
-                let dy = vehicle_center.y() - tile_center_y;
-                dx * dx + dy * dy // Use squared distance for comparison
-            }) {
-                // Re-run logic with the closest tile
-                return self.get_planning_tiles_from_tile(*closest_tile, path);
-            }
-            
-            // Absolute fallback
-            return Some((path[0], path[1]));
-
-        } else if vehicle.is_near_intersection() {
-            // Car is approaching, plan for entry.
-            // planning_tile = first tile, next_tile = second tile
-            if path.len() > 1 {
-                return Some((path[0], path[1]));
-            } else {
-                return Some((path[0], path[0])); // Should only happen for Right turns
-            }
-        }
-
-        // Car is too far away to plan
-        return None;
-    }
-
-    /// Helper for get_planning_tiles to avoid recursion
-    fn get_planning_tiles_from_tile(&self, tile: Tile, path: &Vec<Tile>) -> Option<(Tile, Tile)> {
-         if let Some(current_index) = path.iter().position(|&t| t == tile) {
-             if current_index + 1 < path.len() {
-                 return Some((tile, path[current_index + 1]));
-             } else {
-                 return Some((tile, tile)); // On last tile
-             }
-         }
-         None
-    }
-
-    /// Helper to get tile (col, row) from pixel (x, y)
-    fn get_tile_from_pos(&self, pos: Point) -> Tile {
-        let lane_width = LANE_WIDTH as i32; // 50
-        let col = (pos.x - INTERSECTION_START) / lane_width;
-        let row = (pos.y - INTERSECTION_START) / lane_width;
-        (col.max(0).min(5), row.max(0).min(5)) // Clamp to 6x6 grid
-    }
-
-    /// Returns the exact sequence of 6x6 grid tiles for a given path.
-    /// (0,0) is Top-Left, (5,5) is Bottom-Right.
-    fn get_vehicle_path(&self, direction: Direction, route: Route) -> Vec<Tile> {
+    /// Helper to get path info.
+    /// *** This is where we ONLY define logic for '2' and '8' ***
+    fn get_path_info(&self, direction: Direction, route: Route) -> PathInfo {
         match (direction, route) {
-            // --- NORTHBOUND (from South) ---
-            // Enters Col 3, sharp turn at (3,3)
-            (Direction::North, Route::Left) => {
-                vec![(3, 5), (3, 4), (3, 3), (2, 3), (1, 3), (0, 3)]
-            }
-            // Enters Col 4, straight up
+            // --- Northbound-Straight (Key '2') ---
             (Direction::North, Route::Straight) => {
-                vec![(4, 5), (4, 4), (4, 3), (4, 2), (4, 1), (4, 0)]
+                // Path: (4,5), (4,4), (4,3), (4,2), (4,1), (4,0)
+                // Collision: (4,4)
+                // Ticks from entry (4,5) to (4,4) = 1 tick
+                PathInfo {
+                    collision_points: vec![( (4, 4), 1 )],
+                }
             }
-            // Enters Col 5, (safe path)
-            (Direction::North, Route::Right) => vec![(5, 5), (5, 4), (5, 3), (5, 2), (5, 1), (5, 0)], // Full path
-
-            // --- SOUTHBOUND (from North) ---
-            // Enters Col 2, sharp turn at (2,2)
-            (Direction::South, Route::Left) => {
-                vec![(2, 0), (2, 1), (2, 2), (3, 2), (4, 2), (5, 2)]
-            }
-            // Enters Col 1, straight down
-            (Direction::South, Route::Straight) => {
-                vec![(1, 0), (1, 1), (1, 2), (1, 3), (1, 4), (1, 5)]
-            }
-            // Enters Col 0, (safe path)
-            (Direction::South, Route::Right) => vec![(0, 0), (0, 1), (0, 2), (0, 3), (0, 4), (0, 5)], // Full path
-
-            // --- EASTBOUND (from West) ---
-            // Enters Row 3, sharp turn at (2,3)
-            (Direction::East, Route::Left) => {
-                vec![(0, 3), (1, 3), (2, 3), (2, 2), (2, 1), (2, 0)]
-            }
-            // Enters Row 4, straight right
+            // --- Eastbound-Straight (Key '8') ---
             (Direction::East, Route::Straight) => {
-                vec![(0, 4), (1, 4), (2, 4), (3, 4), (4, 4), (5, 4)]
+                // Path: (0,4), (1,4), (2,4), (3,4), (4,4), (5,4)
+                // Collision: (4,4)
+                // Ticks from entry (0,4) to (4,4) = 4 ticks
+                PathInfo {
+                    collision_points: vec![( (4, 4), 4 )],
+                }
             }
-            // Enters Row 5, (safe path)
-            (Direction::East, Route::Right) => vec![(0, 5), (1, 5), (2, 5), (3, 5), (4, 5), (5, 5)], // Full path
 
-            // --- WESTBOUND (from East) ---
-            // Enters Row 2, sharp turn at (3,2)
-            (Direction::West, Route::Left) => {
-                vec![(5, 2), (4, 2), (3, 2), (3, 3), (3, 4), (3, 5)]
-            }
-            // Enters Row 1, straight left
-            (Direction::West, Route::Straight) => {
-                vec![(5, 1), (4, 1), (3, 1), (2, 1), (1, 1), (0, 1)]
-            }
-            // Enters Row 0, (safe path)
-            (Direction::West, Route::Right) => vec![(5, 0), (4, 0), (3, 0), (2, 0), (1, 0), (0, 0)], // Full path
+            // --- All other paths ---
+            // For now, they have no collision points.
+            _ => PathInfo {
+                collision_points: Vec::new(),
+            },
         }
     }
 
     /// Finds the vehicle (if any) directly in front of 'vehicle' in the same lane.
-    fn find_vehicle_ahead<'a>(&self, vehicle: &Vehicle, all_vehicles: &'a [Vehicle], index: usize) -> Option<&'a Vehicle> {
+    /// (Copied from your original file)
+    fn find_vehicle_ahead<'a>(
+        &self,
+        vehicle: &Vehicle,
+        all_vehicles: &'a [Vehicle],
+        index: usize,
+    ) -> Option<&'a Vehicle> {
         let mut closest_vehicle: Option<&Vehicle> = None;
         let mut min_distance = i32::MAX;
 
@@ -296,13 +273,10 @@ impl SmartIntersection {
                 continue;
             }
 
-            // Must be same original direction and same route to be in the same lane
-            if other_v.original_direction() == vehicle.original_direction() 
-               && other_v.route() == vehicle.route() {
-                
+            if other_v.original_direction() == vehicle.original_direction()
+                && other_v.route() == vehicle.route()
+            {
                 let distance = vehicle.get_distance_to_vehicle(other_v);
-                
-                // distance > 0 means other_v is in front
                 if distance > 0 && distance < min_distance {
                     min_distance = distance;
                     closest_vehicle = Some(other_v);
@@ -310,5 +284,15 @@ impl SmartIntersection {
             }
         }
         closest_vehicle
+    }
+
+    /// Helper to get tile (col, row) from pixel (x, y)
+    /// (Not used in this logic, but good to keep for future debugging)
+    #[allow(dead_code)]
+    fn get_tile_from_pos(&self, pos: Point) -> Tile {
+        let lane_width = LANE_WIDTH as i32;
+        let col = (pos.x - INTERSECTION_START) / lane_width;
+        let row = (pos.y - INTERSECTION_START) / lane_width;
+        (col.max(0).min(5), row.max(0).min(5)) // Clamp to 6x6 grid
     }
 }

@@ -5,6 +5,11 @@ use sdl2::render::Canvas;
 use sdl2::render::Texture;
 use sdl2::video::Window;
 use std::time::{Duration, Instant};
+use std::sync::atomic::{AtomicU32, Ordering};
+use crate::smart_intersection::VehiclePlan;
+
+// Create a static, thread-safe counter for unique vehicle IDs
+static NEXT_VEHICLE_ID: AtomicU32 = AtomicU32::new(0);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Direction {
@@ -34,6 +39,7 @@ pub enum VelocityTier {
 
 #[derive(Clone)]
 pub struct Vehicle {
+    pub id: u32,
     pub rect: Rect,
     pub direction: Direction,
     pub original_direction: Direction,
@@ -41,6 +47,7 @@ pub struct Vehicle {
     route: Route,
     pub has_turned: bool,
     pub in_intersection: bool,
+    pub plan: Option<VehiclePlan>,
 
     // Physics & Stats
     pub time_in_system: Duration,
@@ -131,6 +138,7 @@ impl Vehicle {
         let initial_velocity = VelocityTier::Medium; // Was Slow
 
         Vehicle {
+            id: NEXT_VEHICLE_ID.fetch_add(1, Ordering::SeqCst),
             rect: Rect::new(x, y, w, h),
             direction,
             original_direction: direction,
@@ -138,6 +146,7 @@ impl Vehicle {
             route,
             has_turned: false,
             in_intersection: false,
+            plan: None,
             time_in_system: Duration::ZERO,
             time_to_clear: Duration::ZERO,
             distance_to_clear: 0.0,
@@ -265,9 +274,9 @@ impl Vehicle {
                 CENTER_Y - lane * 2 - CENTER_LANE_OFFSET,
             ), // South -> West (right lane) (325,325)
             (Direction::South, Route::Straight) => (
-                CENTER_X + lane - CENTER_LANE_OFFSET,
-                CENTER_Y + lane - CENTER_LANE_OFFSET,
-            ), // Straight lane center (475,475)
+                CENTER_X - lane - CENTER_LANE_OFFSET,
+                CENTER_Y - lane - CENTER_LANE_OFFSET,
+            ), // Straight lane center (x=375, y=375)
 
             // EASTBOUND
             (Direction::East, Route::Left) => {
@@ -298,15 +307,9 @@ impl Vehicle {
 
         // Define small rectangle around turn point (10x10 region)
         let turn_region = Rect::new(turn_x - 5, turn_y - 5, 10, 10);
-
-        // Check if car's center is in turn region
         let center = self.rect.center();
         if turn_region.contains_point(center) {
-            // Snap center to exact lane center
-            let (w, h) = (self.rect.width(), self.rect.height());
-            self.rect = Rect::new(turn_x - (w as i32) / 2, turn_y - (h as i32) / 2, w, h);
-
-            // Apply the turn (updates direction and swaps width/height if needed)
+            // Apply the turn (updates direction)
             self.apply_turn();
             self.has_turned = true;
         }
@@ -330,15 +333,7 @@ impl Vehicle {
             (Direction::South, Route::Left) => Direction::East,
             (Direction::East, Route::Left) => Direction::North,
         };
-
-        // Swap width/height if we flipped between vertical <-> horizontal
-        let (w, h) = (self.rect.width(), self.rect.height());
-        if (w > h && matches!(self.direction, Direction::North | Direction::South))
-            || (h > w && matches!(self.direction, Direction::East | Direction::West))
-        {
-            let center = self.rect.center();
-            self.rect = Rect::new(center.x - (h as i32) / 2, center.y - (w as i32) / 2, h, w);
-        }
+        // Removed the dimension-swapping logic 
     }
 
     /// Calculates the remaining distance and time required to clear the intersection.
@@ -405,7 +400,7 @@ impl Vehicle {
             Direction::West => self.rect.x(),
         };
         
-        // Intersection start is 300, end is 600 [cite: 156]
+        // Intersection start is 300, end is 600
         let intersection_start_line = match self.direction {
             Direction::North => 600, // For Northbound, intersection starts at Y=600
             Direction::South => 300, // For Southbound, intersection starts at Y=300
@@ -417,15 +412,15 @@ impl Vehicle {
     }
 
     pub fn velocity_in_px_per_sec(&self) -> f32 {
-        // Current velocity (px/frame) * 60 frames/sec = px/sec [cite: 271]
+        // Current velocity (px/frame) * 60 frames/sec = px/sec
         // This calculation remains correct as long as the game is capped at 60fps
         self.current_velocity as i32 as f32 * 60.0
     }
 
     // Simple check for vehicles that are close to the intersection but not yet committed
     pub fn is_near_intersection(&self) -> bool {
-        // Arbitrary threshold: 50 pixels from the intersection line.
-        self.distance_to_enter_intersection() < 50.0
+        // Test: Start planning 100px (2 tiles) from the intersection line.
+        self.distance_to_enter_intersection() < 100.0
     }
 
     /// Public getter for direction
