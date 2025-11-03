@@ -52,17 +52,58 @@ pub struct Position {
 }
 
 impl Position {
+    
     pub fn is_overlapping(&self, other: &Position, safety: i32) -> bool {
         // original method wondering if missing some cases?
         // self.x + self.w as i32 > other.x && self.x < other.x + other.w as i32 && self.y + self.h as i32 > other.y && self.y < other.y + other.h as i32
-
         //new way to check, define definitely clear and then ! in front of it
         //safe if fully to the left, fully to the right, fully below or fully above
-        !(self.x + (self.w as i32) + safety <= other.x
-            || self.x >= other.x + (other.w as i32) + safety
-            || self.y >= other.y + (other.h as i32) + safety
-            || self.y + (self.h as i32) + safety <= other.y)
+        
+       // 1. Get the standard bounds of the current car (self)
+        let mut self_x1 = self.x;
+        let mut self_y1 = self.y;
+        let mut self_x2 = self.x + self.w as i32;
+        let mut self_y2 = self.y + self.h as i32;
+
+        // 2. Extend the bounds based on the direction and safety distance.
+        match self.direction {
+            Direction::North => {
+                self_y1 -= safety;
+            },
+            Direction::South => {
+                self_y2 += safety;
+            },
+            Direction::East => {
+                self_x2 += safety;
+            },
+            Direction::West => {
+                self_x1 -= safety;
+            },
+        }
+
+        // 3. Get the standard bounds of the other car (other)
+        let other_x1 = other.x;
+        let other_y1 = other.y;
+        let other_x2 = other.x + other.w as i32;
+        let other_y2 = other.y + other.h as i32;
+        
+        // 4. Use the Separation Axis Theorem (SAT) non-overlapping check.
+        // It's much clearer to check when they *don't* overlap, and then negate it.
+        // They are NOT overlapping if one is fully left, right, above, or below the other.
+        let is_not_overlapping = 
+            // Is self (extended) fully to the LEFT of other?
+            self_x2 <= other_x1 ||
+            // Is self (extended) fully to the RIGHT of other?
+            self_x1 >= other_x2 ||
+            // Is self (extended) fully ABOVE other? (Y decreases going North)
+            self_y2 <= other_y1 ||
+            // Is self (extended) fully BELOW other? (Y increases going South)
+            self_y1 >= other_y2;
+
+        // If they are NOT overlapping, return false. Otherwise, return true.
+        !is_not_overlapping
     }
+    
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -287,13 +328,13 @@ impl Vehicle {
         let other_trajectory = other.get_trajectory(other.current_velocity, dt, emergency_frames);
         let can_move = !own_trajectory[1]
             .0
-            .is_overlapping(&other_trajectory[0].0, 0);
+            .is_overlapping(&other_trajectory[0].0, SAFE_DISTANCE);
 
         for t in 0..=emergency_frames as usize {
             if self.id != other.id
                 && own_trajectory[t]
                     .0
-                    .is_overlapping(&other_trajectory[t].0, 0)
+                    .is_overlapping(&other_trajectory[t].0, SAFE_DISTANCE)
             {
                 if t == 0 {
                     println!(
@@ -544,8 +585,8 @@ impl Vehicle {
             let own_position = own_trajectory[t].0;
             let other_position = other_trajectory[t].0;
             let other_position_prev = other_trajectory[t - 1].0;
-            if own_position.is_overlapping(&other_position, 0)
-                || own_position.is_overlapping(&other_position_prev, 0)
+            if own_position.is_overlapping(&other_position, SAFE_DISTANCE)
+                || own_position.is_overlapping(&other_position_prev, SAFE_DISTANCE)
             {
                 // if t < 3 && self.start_direction != other.start_direction{
                 //     println!("got close! {} and {} in {} frames", self.id, other.id, t);
