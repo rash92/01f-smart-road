@@ -1,7 +1,7 @@
 mod constants;
+mod smart_intersection;
 mod stats;
 mod vehicle;
-mod smart_intersection;
 
 use sdl2::event::Event;
 use sdl2::image::{self, InitFlag, LoadTexture};
@@ -14,10 +14,8 @@ use constants::*;
 use stats::{display_statistics, display_stats_overlay};
 use vehicle::{Direction, Route, Vehicle, VelocityTier};
 
-// TODO: Collision Avoidance(smart_intersection.rs), Animation impliment
 fn main() -> Result<(), String> {
-    let mut rng = rand::thread_rng(); // Changed this from rand::rng()
-
+    let mut rng = rand::rng(); // Changed this from rand::rng()
 
     // Initialize SDL2 context and video subsystem
     let sdl_context = sdl2::init()?;
@@ -235,10 +233,10 @@ fn main() -> Result<(), String> {
                             ) {
                                 // If yes, spawn ONE vehicle
                                 // let speed = Vehicle::gen_random_velocity(&mut rng);
-                                let speed = match route{
+                                let speed = match route {
                                     Route::Left => VelocityTier::Slow,
                                     Route::Straight => VelocityTier::Medium,
-                                    Route::Right => VelocityTier::Fast
+                                    Route::Right => VelocityTier::Fast,
                                 };
                                 let vehicle = Vehicle::new(dir, route, speed as i32);
                                 vehicles.push(vehicle);
