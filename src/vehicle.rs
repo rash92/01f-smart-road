@@ -84,9 +84,9 @@ impl Position{
 //have velocities be in pixels per second instead of per frame
 //also makes it easy to do the multiply and divide by 7 stuff chris mentioned
 pub enum VelocityTier {
-    Slow = 7,
-    Medium = 70,
-    Fast = 200, // made this lower to make testing easier but ok to leave as 490 so 7 * medium
+    Slow = 300,
+    Medium = 400,
+    Fast = 600, // made this lower to make testing easier but ok to leave as 490 so 7 * medium
 }
 
 #[derive(Clone, Debug)]
@@ -106,7 +106,9 @@ pub struct Vehicle {
     pub cruising_speed: i32, // This is the speed set at spawn
     pub route: Route,
     pub has_turned: bool,
+    pub waiting_at_intersection: bool,
     pub in_intersection: bool,
+    pub past_intersection: bool,
     pub turn_x: i32,
     pub turn_y: i32,
     pub time_in_system: Duration,
@@ -135,7 +137,9 @@ impl Vehicle {
             cruising_speed: speed,
             route,
             has_turned: false,
+            waiting_at_intersection: false,
             in_intersection: false,
+            past_intersection: false,
             turn_x: turn_x - w as i32/2,
             turn_y: turn_y - h as i32/2,
             time_in_system: Duration::ZERO,
@@ -204,8 +208,13 @@ impl Vehicle {
         let secs_to_pass_intersection = (INTERSECTION_END - INTERSECTION_START) as f32/ self.current_velocity as f32;
         let frames_to_pass_intersection = (secs_to_pass_intersection / dt.as_secs_f32()).ceil() as u32;
 
+        // if !self.waiting_at_intersection && !self.in_intersection && !self.past_intersection{
+        //     self.check_at_intersection();
+        // }
+
         // 3. Detect intersection entry (must run BEFORE movement and turning)
-        if !self.in_intersection {
+        // if !self.in_intersection && !self.past_intersection{
+        if !self.in_intersection{
             if !self.is_safe_to_move(all_vehicles.clone(), dt, frames_to_pass_intersection){
                 self.waiting = true;
                 return;
@@ -215,12 +224,15 @@ impl Vehicle {
         }
 
         // should only enter intersection if it's safe, if this hits then something went wrong and can call it a close call/ crash.
-        if !self.is_safe_to_move(all_vehicles.clone(), dt, 2){
+        if self.in_intersection && !self.is_safe_to_move(all_vehicles.clone(), dt, 2){
             return
         }
 
         self.update_position(self.calculate_new_position(self.current_velocity as f32, dt));
 
+        if self.in_intersection && !self.past_intersection{
+            self.check_intersection_exit()
+        }
     }
 
     /// Checks if the vehicle has crossed the intersection start boundary.
@@ -237,21 +249,43 @@ impl Vehicle {
 
         if entry_detected {
             // println!("entered intersection at: {:?}", self.get_position());
+            self.waiting_at_intersection = false;
             self.in_intersection = true;
             // self.current_velocity = 500;
         }
     }
 
+    // for some reason this causes crashes if i make this edit the waiting at intersection field instead of just return a bool
     fn check_at_intersection(&self) -> bool{
         let safety = (1.2 * self.h as f32) as i32;
-        let entry_detected = match self.direction {
+        let at_intersection = match self.direction {
             Direction::North => self.y <= ROAD_END_Y + safety,
             Direction::South => self.y + self.h as i32 >= ROAD_START_Y - safety,
             Direction::East => self.x + self.w as i32 >= ROAD_START_X - safety,
             Direction::West => self.x <= ROAD_END_X + safety,
         };
 
-        entry_detected
+        // if at_intersection{
+        //     self.waiting_at_intersection = true;
+        // }
+        at_intersection
+    }
+
+    fn check_intersection_exit(&mut self){
+        let safety = (1.2 * self.h as f32) as i32;
+
+        let past_intersection = match self.direction {
+            Direction::North => self.y + self.h as i32 <= ROAD_START_Y - safety,
+            Direction::South => self.y >= ROAD_END_Y + safety,
+            Direction::East => self.x >= ROAD_END_X + safety,
+            Direction::West => self.x + self.w as i32 <= ROAD_START_X - safety,
+        };
+
+        if past_intersection{
+            self.current_velocity = VelocityTier::Fast as i32;
+            self.in_intersection = false;
+            self.past_intersection = true;
+        }
     }
 
     /// Creates an SDL Rect from the vehicle's f32 position for rendering/collision
@@ -270,7 +304,7 @@ impl Vehicle {
         for t in 0..=emergency_frames as usize{
             if self.id != other.id && own_trajectory[t].0.is_overlapping(&other_trajectory[t].0, 0){
                 if t==0{
-                    println!("crash! between \n{:?} and \n {:?} at \n {:?} and \n {:?}", (self.id, self.route, self.start_direction), (other.id, other.route, other.start_direction), self.get_position(), other.get_position());
+                    println!("crash! between \n{:?} and \n {:?} at \n {:?} and \n {:?}", (self.id, self.route, self.start_direction, self.current_velocity), (other.id, other.route, other.start_direction, other.current_velocity), self.get_position(), other.get_position());
                 } else {
                     println!("close call! between \n {:?} and \n {:?} at \n {:?} and \n {:?}", (self.id, self.route, self.start_direction), (other.id, other.route, other.start_direction), self.get_position(), other.get_position());
                 }
@@ -448,6 +482,15 @@ impl Vehicle {
             _ => unreachable!(),
         };
         random_dir
+    }
+
+    pub fn gen_random_velocity(rng: &mut impl Rng) -> VelocityTier{
+        match rng.random_range(0..=2){
+            0 => VelocityTier::Slow,
+            1 => VelocityTier::Medium,
+            2 => VelocityTier::Fast,
+            _ => unreachable!()
+        }
     }
 
     pub fn get_potential_collision_vehicles(&self, all_vehicles: Vec<Vehicle>) -> Vec<Vehicle>{

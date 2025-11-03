@@ -234,7 +234,13 @@ fn main() -> Result<(), String> {
                                 last_spawn.get(&key).copied(), // Pass last_spawn, though can_spawn might not use it
                             ) {
                                 // If yes, spawn ONE vehicle
-                                let vehicle = Vehicle::new(dir, route, VelocityTier::Fast as i32);
+                                // let speed = Vehicle::gen_random_velocity(&mut rng);
+                                let speed = match route{
+                                    Route::Left => VelocityTier::Slow,
+                                    Route::Straight => VelocityTier::Medium,
+                                    Route::Right => VelocityTier::Fast
+                                };
+                                let vehicle = Vehicle::new(dir, route, speed as i32);
                                 vehicles.push(vehicle);
 
                                 // Update the last_spawn time for this specific lane/route combo
