@@ -8,6 +8,7 @@ use sdl2::image::{self, InitFlag, LoadTexture};
 use sdl2::keyboard::Keycode;
 use sdl2::pixels::Color;
 use std::collections::HashMap;
+use std::collections::HashSet;
 use std::time::{Duration, Instant};
 
 use constants::*;
@@ -62,7 +63,10 @@ fn main() -> Result<(), String> {
     let mut min_clearance_time = Duration::from_secs(999);
     let mut vehicles_cleared_count = 0;
 
-    let close_calls_count = 0;
+    // --- CRASH/CLOSE CALL TRACKING ---
+    let mut total_crashes: u32 = 0;
+    let mut total_close_calls: u32 = 0; // Simple frame-by-frame counter for *any* violation
+    let mut recorded_crashes: HashSet<(u32, u32)> = HashSet::new();
     let mut auto_spawn = false;
 
     let mut event_pump = sdl_context.event_pump()?;
@@ -264,7 +268,24 @@ fn main() -> Result<(), String> {
             let all_vehicles = vehicles.clone();
             for vehicle in vehicles.iter_mut() {
                 // Vehicle movement is now based on its current velocity
-                vehicle.update(all_vehicles.clone(), dt);
+                let crash_result = vehicle.update(all_vehicles.clone(), dt, &mut total_close_calls);
+
+                // calculate close call
+                if let Some((id_a, id_b)) = crash_result {
+                    // 1. Normalize the pair
+                    let crash_key = if id_a < id_b {
+                        (id_a, id_b)
+                    } else {
+                        (id_b, id_a)
+                    };
+
+                    // 2. Use the central set to count uniquely
+                    // The .insert() method returns true if the key was NOT already present.
+                    if recorded_crashes.insert(crash_key) {
+                        total_crashes += 1;
+                        println!("🚨 NEW CRASH RECORDED! Total Crashes: {}", total_crashes);
+                    }
+                }
 
                 let speed = vehicle.current_velocity as i32;
                 max_velocity_achieved = max_velocity_achieved.max(speed);
@@ -374,7 +395,7 @@ fn main() -> Result<(), String> {
         min_velocity_achieved,
         max_clearance_time,
         min_clearance_time,
-        close_calls_count,
+        total_close_calls,
     )?;
 
     // Also print to console
@@ -384,7 +405,7 @@ fn main() -> Result<(), String> {
         min_velocity_achieved,
         max_clearance_time,
         min_clearance_time,
-        close_calls_count,
+        total_close_calls,
     );
     println!("{}", stats_window);
 

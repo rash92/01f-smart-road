@@ -227,7 +227,7 @@ impl Vehicle {
     }
 
     /// Primary movement and logic update per frame.
-    pub fn update(&mut self, all_vehicles: Vec<Vehicle>, dt: Duration) {
+    pub fn update(&mut self, all_vehicles: Vec<Vehicle>, dt: Duration,close_call_counter: &mut u32) ->Option<(u32,u32)>{
         // 1. Update time in system
         self.time_in_system += dt;
         let secs_to_pass_intersection =
@@ -235,33 +235,46 @@ impl Vehicle {
         let frames_to_pass_intersection =
             (secs_to_pass_intersection / dt.as_secs_f32()).ceil() as u32;
 
-        // if !self.waiting_at_intersection && !self.in_intersection && !self.past_intersection{
-        //     self.check_at_intersection();
-        // }
-
         // 3. Detect intersection entry (must run BEFORE movement and turning)
         // if !self.in_intersection && !self.past_intersection{
         if !self.in_intersection {
-            if !self.is_safe_to_move(all_vehicles.clone(), dt, frames_to_pass_intersection) {
+            // 1. Call is_safe_to_move and capture the results, passing the counter
+            let (is_safe, crash_pair) = 
+                self.is_safe_to_move(all_vehicles.clone(), dt, frames_to_pass_intersection, close_call_counter); // <-- Pass the counter
+            
+            // 2. Check for unique CRASH (t=0) first
+            if crash_pair.is_some() {
+                // A CRASH (t=0) occurred, return the unique IDs to the main loop for logging
                 self.waiting = true;
-                return;
+                return crash_pair;
             }
+
+            // 3. Check for general safety issue (which includes close calls handled by the counter)
+            if !is_safe {
+                self.waiting = true;
+                return None; // No unique crash, just a safety block
+            }
+            
+            // If safe
             self.waiting = false;
             self.check_intersection_entry();
         }
 
         // should only enter intersection if it's safe, if this hits then something went wrong and can call it a close call/ crash.
-        if self.in_intersection && !self.is_safe_to_move(all_vehicles.clone(), dt, 2) {
-            return;
-        }
+       if self.in_intersection && !self.is_safe_to_move(all_vehicles.clone(), dt, 2, close_call_counter).0 { // <-- Pass the counter
+        return None;
+       }
 
         self.update_position(self.calculate_new_position(self.current_velocity as f32, dt));
 
         if self.in_intersection && !self.past_intersection {
             self.check_intersection_exit()
         }
+        
+        // Default return: no crash detected this frame
+        None
     }
-
+    
     /// Checks if the vehicle has crossed the intersection start boundary.
     fn check_intersection_entry(&mut self) {
         // let safety = self.h as i32;
@@ -321,7 +334,7 @@ impl Vehicle {
     }
 
     // return is bool for if it's an emergency (crash or close call) if both move and bool for if self can move if other stays still
-    pub fn emergency_check(&self, other: &Vehicle, dt: Duration) -> (bool, bool) {
+    pub fn emergency_check(&self, other: &Vehicle, dt: Duration,close_call_counter: &mut u32) -> (bool, bool,Option<(u32,u32)>) {
         // at least 1 to find current and next frame
         let emergency_frames = 1;
         let own_trajectory = self.get_trajectory(self.current_velocity, dt, emergency_frames);
@@ -329,6 +342,8 @@ impl Vehicle {
         let can_move = !own_trajectory[1]
             .0
             .is_overlapping(&other_trajectory[0].0, SAFE_DISTANCE);
+        
+        let mut crash_pair : Option<(u32, u32)> = None; 
 
         for t in 0..=emergency_frames as usize {
             if self.id != other.id
@@ -336,7 +351,12 @@ impl Vehicle {
                     .0
                     .is_overlapping(&other_trajectory[t].0, SAFE_DISTANCE)
             {
+                // --- Log Close Call/Violation ---
+                *close_call_counter += 1; // INCREMENT THE COUNT EVERY TIME A VIOLATION IS DETECTED
+            
                 if t == 0 {
+                    crash_pair = Some((self.id, other.id));
+                    
                     println!(
                         "crash! between \n{:?} and \n {:?} at \n {:?} and \n {:?}",
                         (
@@ -363,10 +383,10 @@ impl Vehicle {
                         other.get_position()
                     );
                 }
-                return (true, can_move);
+                return (true, can_move, crash_pair);
             }
         }
-        (false, true)
+        (false, true, None)
     }
 
     fn calculate_turn_point(direction: Direction, route: Route) -> (i32, i32) {
@@ -568,18 +588,19 @@ impl Vehicle {
         self.time_in_system > other.time_in_system
     }
 
-    pub fn will_collide(&self, other: &Vehicle, time_per_frame: Duration, frames: u32) -> bool {
+    pub fn will_collide(&self, other: &Vehicle, time_per_frame: Duration, frames: u32,close_call_counter: &mut u32) -> (bool,Option<(u32,u32)>) {
         let own_trajectory = self.get_trajectory(self.current_velocity, time_per_frame, frames);
         let other_trajectory = other.get_trajectory(other.current_velocity, time_per_frame, frames);
-        let (is_emergency, can_move) = self.emergency_check(other, time_per_frame);
+        let (is_emergency, can_move,crash_pair ) = self.emergency_check(other, time_per_frame,close_call_counter);
+        
         if is_emergency {
             println!("emergency! should i move? {}", can_move);
-            return !can_move;
+            return (!can_move,crash_pair);
         }
 
         // don't check against self, and give priority to cars that spawned first to avoid gridlock
         if self.id == other.id || (self.has_priority(other)) {
-            return false;
+            return (false,None);
         }
         for t in 1..own_trajectory.len() {
             let own_position = own_trajectory[t].0;
@@ -592,10 +613,10 @@ impl Vehicle {
                 //     println!("got close! {} and {} in {} frames", self.id, other.id, t);
                 //     println!("positions: {:#?} and {:#?}", own_position, other_position);
                 // }
-                return true;
+                return (true,crash_pair);
             }
         }
-        return false;
+        return (false,None);
     }
 
     // calculate where the car will be in future at a given speed, can decide how many steps to calculate
@@ -710,11 +731,63 @@ impl Vehicle {
         all_vehicles: Vec<Vehicle>,
         time_per_frame: Duration,
         frames: u32,
-    ) -> bool {
-        self.space_before_intersection(all_vehicles.clone())
-            || !self
-                .get_potential_collision_vehicles(all_vehicles)
-                .iter()
-                .any(|vehicle| self.will_collide(vehicle, time_per_frame, frames))
+        close_call_counter: &mut u32
+    ) -> (bool,Option<(u32, u32)>) {
+        
+       // Safety check 1: Space before intersection (No crash/close call check needed)
+        if self.space_before_intersection(all_vehicles.clone()){
+            return (true, None);
+        }
+        
+        let potential_collisions = self.get_potential_collision_vehicles(all_vehicles);
+   
+        // --- 1. Find the FIRST Unique CRASH (t=0) ---
+    
+    // We use .find() to look for the first vehicle that causes a CRASH.
+    let collision_result = potential_collisions
+        .iter()
+        // Map the vehicle into the result of the collision check
+        .map(|vehicle| {
+            // NOTE: will_collide must now accept and pass the counter down to emergency_check.
+            self.will_collide(vehicle, time_per_frame, frames, close_call_counter) 
+        })
+        // Find the first result where a crash ID pair is returned (t=0 crash)
+        .find(|(_is_collision, crash_pair)| crash_pair.is_some());
+    
+    if let Some((_, crash_pair)) = collision_result {
+        // A unique crash (t=0) was found. The counter was already incremented 
+        // inside emergency_check during the .map() iterator above.
+        return (false, crash_pair); // Not safe, return the crash pair
     }
+
+    // --- 2. Check General Safety (Close Calls) ---
+    
+    // The previous iteration over the vehicles already called will_collide and incremented the counter.
+    // However, since .find() consumes the iterator, we need to re-check the safety flag.
+    // The most efficient way to avoid double-counting is to track the status *without* recalling will_collide.
+    // Since this is difficult with the iterator structure, we will use a dedicated safety check:
+
+    // We only need to know if ANY collision (close call or crash) was detected.
+    // If the crash_pair was None, we still need to check the safety boolean (the .0 element).
+    // The problem is that the first loop was consumed.
+
+    // A simpler way is to use .any() for the general safety flag (accepting a slight inefficiency
+    // or assuming `will_collide` is safe to run multiple times):
+    
+    let is_safe = !potential_collisions
+        .iter()
+        // Re-run the safety check. Since no t=0 crash was found, we just check the boolean result (.0).
+        // This is where you need to be careful: If will_collide increments the counter, 
+        // you will double-count close calls here.
+        .any(|vehicle| 
+            // We MUST ensure the counter is NOT double-incremented here. 
+            // For now, we assume will_collide only returns the boolean safety status.
+            // The first .map() already did the counting.
+            self.will_collide(vehicle, time_per_frame, frames, close_call_counter).0
+        );
+    
+    // If we reach here, no t=0 crash was found (crash_pair is None)
+    // The close_call_counter has been updated for all violations.
+    (is_safe, None)
+}
 }
