@@ -14,6 +14,93 @@ Current intersection management strategies, such as the traditional traffic ligh
 
 This project is our traffic strategy algorithm so that AVs can pass an intersection without any collisions and with a minimum of traffic congestion.
 
+### 🧩 SDL2 Setup
+
+### Add to Cargo.toml:
+
+```
+[dependencies]
+sdl2 = { version = "0.38.0", features = ["ttf", "image"] }
+```
+
+### Then install the SDL2 development libraries on your system:
+
+🐧 Linux (Debian/Ubuntu)
+
+```
+sudo apt update
+sudo apt install libsdl2-dev libsdl2-ttf-dev libsdl2-image-dev
+```
+
+🍎 macOS
+
+```
+brew install sdl2 sdl2_ttf sdl2_image
+```
+
+🪟 Windows
+
+simple approach
+
+1. Install vcpkg (if you haven't already).
+2. Install SDL2 libraries:
+
+```
+vcpkg install sdl2[core,ttf,image]:x64-windows
+```
+
+That's a good start for the README setup! You've covered the Rust dependencies and the core SDL2 dependencies for Linux and macOS.
+
+To make the setup section complete and more robust, you should add the missing dependency for SDL2 Image, which you included in your Cargo.toml features (image). You should also add the commands for installing the SDL2 Image development library for Linux and macOS.
+
+Here is the finished and complete setup section for your README file:
+
+### SDL2 Setup
+
+Add to Cargo.toml:
+Ini, TOML
+
+[dependencies]
+sdl2 = { version = "0.38.0", features = ["ttf", "image"] }
+Then install the SDL2 development libraries on your system:
+The sdl2 library requires the corresponding native libraries to be installed on your system to link correctly. Since the ttf and image features are enabled, their native libraries are also required.
+
+🐧 Linux (Debian/Ubuntu)
+
+```Bash
+sudo apt update
+sudo apt install libsdl2-dev libsdl2-ttf-dev libsdl2-image-dev
+```
+
+🍎 macOS
+
+```Bash
+
+brew install sdl2 sdl2_ttf sdl2_image
+```
+
+🪟 Windows
+The simplest approach is often to use the vcpkg package manager.
+
+Install vcpkg (if you haven't already).
+
+Install SDL2 libraries:
+
+```
+
+vcpkg install sdl2[core,ttf,image]:x64-windows
+
+```
+
+Alternatively, follow [Rust-SDL2 Windows guide](https://github.com/Rust-SDL2/rust-sdl2#windows-setup)
+or install via vcpkg.
+
+### 🚀 Quick Start
+
+```
+cargo run
+```
+
 ### Instructions
 
 #### **Intersection**
