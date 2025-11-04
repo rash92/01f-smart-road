@@ -44,65 +44,14 @@ pub enum Route {
 }
 #[derive(Debug, Copy, Clone)]
 pub struct Position {
-    x: i32,
-    y: i32,
-    w: u32,
-    h: u32,
-    direction: Direction,
+    pub x: i32,
+    pub y: i32,
+    pub w: u32,
+    pub h: u32,
+    pub direction: Direction,
 }
 
 impl Position {
-    
-    pub fn is_overlapping(&self, other: &Position, safety: i32) -> bool {
-        // original method wondering if missing some cases?
-        // self.x + self.w as i32 > other.x && self.x < other.x + other.w as i32 && self.y + self.h as i32 > other.y && self.y < other.y + other.h as i32
-        //new way to check, define definitely clear and then ! in front of it
-        //safe if fully to the left, fully to the right, fully below or fully above
-        
-       // 1. Get the standard bounds of the current car (self)
-        let mut self_x1 = self.x;
-        let mut self_y1 = self.y;
-        let mut self_x2 = self.x + self.w as i32;
-        let mut self_y2 = self.y + self.h as i32;
-
-        // 2. Extend the bounds based on the direction and safety distance.
-        match self.direction {
-            Direction::North => {
-                self_y1 -= safety;
-            },
-            Direction::South => {
-                self_y2 += safety;
-            },
-            Direction::East => {
-                self_x2 += safety;
-            },
-            Direction::West => {
-                self_x1 -= safety;
-            },
-        }
-
-        // 3. Get the standard bounds of the other car (other)
-        let other_x1 = other.x;
-        let other_y1 = other.y;
-        let other_x2 = other.x + other.w as i32;
-        let other_y2 = other.y + other.h as i32;
-        
-        // 4. Use the Separation Axis Theorem (SAT) non-overlapping check.
-        // It's much clearer to check when they *don't* overlap, and then negate it.
-        // They are NOT overlapping if one is fully left, right, above, or below the other.
-        let is_not_overlapping = 
-            // Is self (extended) fully to the LEFT of other?
-            self_x2 <= other_x1 ||
-            // Is self (extended) fully to the RIGHT of other?
-            self_x1 >= other_x2 ||
-            // Is self (extended) fully ABOVE other? (Y decreases going North)
-            self_y2 <= other_y1 ||
-            // Is self (extended) fully BELOW other? (Y increases going South)
-            self_y1 >= other_y2;
-
-        // If they are NOT overlapping, return false. Otherwise, return true.
-        !is_not_overlapping
-    }
     
 }
 
@@ -296,7 +245,7 @@ impl Vehicle {
     }
 
     // for some reason this causes crashes if i make this edit the waiting at intersection field instead of just return a bool
-    fn check_at_intersection(&self) -> bool {
+    pub fn check_at_intersection(&self) -> bool {
         let safety = (1.2 * self.h as f32) as i32;
         let at_intersection = match self.direction {
             Direction::North => self.y <= ROAD_END_Y + safety,
@@ -331,62 +280,6 @@ impl Vehicle {
     /// Creates an SDL Rect from the vehicle's f32 position for rendering/collision
     pub fn get_rect(&self) -> Rect {
         Rect::new(self.x, self.y, self.w, self.h)
-    }
-
-    // return is bool for if it's an emergency (crash or close call) if both move and bool for if self can move if other stays still
-    pub fn emergency_check(&self, other: &Vehicle, dt: Duration,close_call_counter: &mut u32) -> (bool, bool,Option<(u32,u32)>) {
-        // at least 1 to find current and next frame
-        let emergency_frames = 1;
-        let own_trajectory = self.get_trajectory(self.current_velocity, dt, emergency_frames);
-        let other_trajectory = other.get_trajectory(other.current_velocity, dt, emergency_frames);
-        let can_move = !own_trajectory[1]
-            .0
-            .is_overlapping(&other_trajectory[0].0, SAFE_DISTANCE);
-        
-        let mut crash_pair : Option<(u32, u32)> = None; 
-
-        for t in 0..=emergency_frames as usize {
-            if self.id != other.id
-                && own_trajectory[t]
-                    .0
-                    .is_overlapping(&other_trajectory[t].0, SAFE_DISTANCE)
-            {
-                // --- Log Close Call/Violation ---
-                *close_call_counter += 1; // INCREMENT THE COUNT EVERY TIME A VIOLATION IS DETECTED
-            
-                if t == 0 {
-                    crash_pair = Some((self.id, other.id));
-                    
-                    println!(
-                        "crash! between \n{:?} and \n {:?} at \n {:?} and \n {:?}",
-                        (
-                            self.id,
-                            self.route,
-                            self.start_direction,
-                            self.current_velocity
-                        ),
-                        (
-                            other.id,
-                            other.route,
-                            other.start_direction,
-                            other.current_velocity
-                        ),
-                        self.get_position(),
-                        other.get_position()
-                    );
-                } else {
-                    println!(
-                        "close call! between \n {:?} and \n {:?} at \n {:?} and \n {:?}",
-                        (self.id, self.route, self.start_direction),
-                        (other.id, other.route, other.start_direction),
-                        self.get_position(),
-                        other.get_position()
-                    );
-                }
-                return (true, can_move, crash_pair);
-            }
-        }
-        (false, true, None)
     }
 
     fn calculate_turn_point(direction: Direction, route: Route) -> (i32, i32) {
@@ -540,103 +433,6 @@ impl Vehicle {
         }
     }
 
-    pub fn get_potential_collision_vehicles(&self, all_vehicles: Vec<Vehicle>) -> Vec<Vehicle> {
-        // get a vec of all the vehicles it might collide with based on direction and route
-        match self.route {
-            Route::Right => vec![],
-            Route::Left => all_vehicles
-                .into_iter()
-                .filter(
-                    |vehicle| vehicle.id != self.id, // vehicle.start_direction != self.start_direction &&
-                                                     // vehicle.route != Route::Right
-                )
-                .collect::<Vec<Vehicle>>(),
-            Route::Straight => all_vehicles
-                .into_iter()
-                .filter(|vehicle|
-                // !(vehicle.start_direction == self.start_direction ||
-                // !(vehicle.end_direction == self.start_direction ||
-                // vehicle.route == Route::Straight &&
-                // vehicle.start_direction == self.start_direction.opposite())
-                vehicle.id != self.id)
-                .collect::<Vec<Vehicle>>(),
-        }
-    }
-
-    // considered using this to get cars to not stop until they're at the intersection but as is brings back collisions
-    pub fn space_before_intersection(&self, all_vehicles: Vec<Vehicle>) -> bool {
-        !self.check_at_intersection()
-            && !self.in_intersection
-            && all_vehicles
-                .into_iter()
-                .filter(|vehicle| {
-                    vehicle.same_lane(self)
-                        && vehicle.time_in_system > self.time_in_system
-                        && !vehicle.in_intersection
-                })
-                .all(|vehicle| !vehicle.check_at_intersection())
-    }
-
-    pub fn same_lane(&self, other: &Vehicle) -> bool {
-        self.id != other.id
-            && self.start_direction == other.start_direction
-            && self.route == other.route
-    }
-
-    pub fn has_priority(&self, other: &Vehicle) -> bool {
-        // thought i might need something more complicated but this seems to work
-        self.time_in_system > other.time_in_system
-    }
-
-    pub fn will_collide(&self, other: &Vehicle, time_per_frame: Duration, frames: u32,close_call_counter: &mut u32) -> (bool,Option<(u32,u32)>) {
-        let own_trajectory = self.get_trajectory(self.current_velocity, time_per_frame, frames);
-        let other_trajectory = other.get_trajectory(other.current_velocity, time_per_frame, frames);
-        let (is_emergency, can_move,crash_pair ) = self.emergency_check(other, time_per_frame,close_call_counter);
-        
-        if is_emergency {
-            println!("emergency! should i move? {}", can_move);
-            return (!can_move,crash_pair);
-        }
-
-        // don't check against self, and give priority to cars that spawned first to avoid gridlock
-        if self.id == other.id || (self.has_priority(other)) {
-            return (false,None);
-        }
-        for t in 1..own_trajectory.len() {
-            let own_position = own_trajectory[t].0;
-            let other_position = other_trajectory[t].0;
-            let other_position_prev = other_trajectory[t - 1].0;
-            if own_position.is_overlapping(&other_position, SAFE_DISTANCE)
-                || own_position.is_overlapping(&other_position_prev, SAFE_DISTANCE)
-            {
-                // if t < 3 && self.start_direction != other.start_direction{
-                //     println!("got close! {} and {} in {} frames", self.id, other.id, t);
-                //     println!("positions: {:#?} and {:#?}", own_position, other_position);
-                // }
-                return (true,crash_pair);
-            }
-        }
-        return (false,None);
-    }
-
-    // calculate where the car will be in future at a given speed, can decide how many steps to calculate
-    // currently returning x and y coords from rect and the time in future that this position will be, last bit may be unnecessary
-    pub fn get_trajectory(
-        &self,
-        velocity: i32,
-        time_per_frame: Duration,
-        frames: u32,
-    ) -> Vec<(Position, i32)> {
-        //can decide how many steps to calculate, or make it a parameter. possible can get all positions but then would break/ be infinite if car is ever not moving.
-        (0..=frames)
-            .map(|frame| {
-                let new_position =
-                    self.calculate_new_position(velocity as f32, frame * time_per_frame);
-                (new_position, frame as i32)
-            })
-            .collect::<Vec<(Position, i32)>>()
-    }
-
     // returns (new_x position, new_y position, new width, new height ). if turning width and height get swapped, if not turning they stay the same.
     fn calculate_new_position(&self, velocity: f32, time: Duration) -> Position {
         //not sure if i want this as a method on a vehicle that uses it's current position or to takes arbitrary start positions/ values.
@@ -727,67 +523,18 @@ impl Vehicle {
     }
 
     pub fn is_safe_to_move(
-        &self,
-        all_vehicles: Vec<Vehicle>,
-        time_per_frame: Duration,
-        frames: u32,
-        close_call_counter: &mut u32
-    ) -> (bool,Option<(u32, u32)>) {
-        
-       // Safety check 1: Space before intersection (No crash/close call check needed)
-        if self.space_before_intersection(all_vehicles.clone()){
-            return (true, None);
-        }
-        
-        let potential_collisions = self.get_potential_collision_vehicles(all_vehicles);
-   
-        // --- 1. Find the FIRST Unique CRASH (t=0) ---
-    
-    // We use .find() to look for the first vehicle that causes a CRASH.
-    let collision_result = potential_collisions
-        .iter()
-        // Map the vehicle into the result of the collision check
-        .map(|vehicle| {
-            // NOTE: will_collide must now accept and pass the counter down to emergency_check.
-            self.will_collide(vehicle, time_per_frame, frames, close_call_counter) 
-        })
-        // Find the first result where a crash ID pair is returned (t=0 crash)
-        .find(|(_is_collision, crash_pair)| crash_pair.is_some());
-    
-    if let Some((_, crash_pair)) = collision_result {
-        // A unique crash (t=0) was found. The counter was already incremented 
-        // inside emergency_check during the .map() iterator above.
-        return (false, crash_pair); // Not safe, return the crash pair
-    }
-
-    // --- 2. Check General Safety (Close Calls) ---
-    
-    // The previous iteration over the vehicles already called will_collide and incremented the counter.
-    // However, since .find() consumes the iterator, we need to re-check the safety flag.
-    // The most efficient way to avoid double-counting is to track the status *without* recalling will_collide.
-    // Since this is difficult with the iterator structure, we will use a dedicated safety check:
-
-    // We only need to know if ANY collision (close call or crash) was detected.
-    // If the crash_pair was None, we still need to check the safety boolean (the .0 element).
-    // The problem is that the first loop was consumed.
-
-    // A simpler way is to use .any() for the general safety flag (accepting a slight inefficiency
-    // or assuming `will_collide` is safe to run multiple times):
-    
-    let is_safe = !potential_collisions
-        .iter()
-        // Re-run the safety check. Since no t=0 crash was found, we just check the boolean result (.0).
-        // This is where you need to be careful: If will_collide increments the counter, 
-        // you will double-count close calls here.
-        .any(|vehicle| 
-            // We MUST ensure the counter is NOT double-incremented here. 
-            // For now, we assume will_collide only returns the boolean safety status.
-            // The first .map() already did the counting.
-            self.will_collide(vehicle, time_per_frame, frames, close_call_counter).0
-        );
-    
-    // If we reach here, no t=0 crash was found (crash_pair is None)
-    // The close_call_counter has been updated for all violations.
-    (is_safe, None)
+    &self,
+    all_vehicles: Vec<Vehicle>,
+    time_per_frame: Duration,
+    frames: u32,
+    close_call_counter: &mut u32,
+) -> (bool, Option<(u32, u32)>) {
+    crate::smart_intersection::is_safe_to_move(
+        self,
+        all_vehicles,
+        time_per_frame,
+        frames,
+        close_call_counter,
+    )
 }
 }
