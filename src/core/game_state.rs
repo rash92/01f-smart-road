@@ -75,24 +75,25 @@ impl GameState {
     }
     
     /// Process spawn queue - returns true if a vehicle was spawned
-    pub fn process_spawn_queue(&mut self, current_instant: Instant) -> bool {
+    pub fn process_spawn_queue(&mut self, current_instant: Instant, spawn_cooldown: Duration) -> bool {
         if self.frame_counter % 2 != 0 {
             return false; // Only process every other frame
         }
-        
+    
         let keys_to_process: Vec<_> = self.spawn_queues.keys().cloned().collect();
-        
+    
         for key in keys_to_process {
             if let Some(count) = self.spawn_queues.get_mut(&key) {
                 if *count > 0 {
                     let (dir, route) = key;
-                    
+                
                     if Vehicle::can_spawn(
                         &self.vehicles,
                         dir,
                         route,
                         current_instant,
                         self.last_spawn.get(&key).copied(),
+                        spawn_cooldown,
                     ) {
                         let speed = match route {
                             Route::Left => VelocityTier::Slow,
@@ -101,20 +102,20 @@ impl GameState {
                         };
                         let vehicle = Vehicle::new(dir, route, speed as i32);
                         self.vehicles.push(vehicle);
-                        
+                    
                         self.last_spawn.insert(key, current_instant);
                         *count -= 1;
-                        
+                    
                         self.spawn_queues.retain(|_, count| *count > 0);
                         return true; // Spawned a vehicle
                     }
                 }
             }
         }
-        
-        self.spawn_queues.retain(|_, count| *count > 0);
-        false // No vehicle spawned
-    }
+    
+    self.spawn_queues.retain(|_, count| *count > 0);
+    false // No vehicle spawned
+}
     
     /// Update all vehicles and collect statistics
     pub fn update_vehicles(&mut self, dt: Duration) {
@@ -187,12 +188,13 @@ impl GameState {
         current_instant: Instant,
         input_handler: &mut crate::input::InputHandler,
         max_queue: u32,
-    ) {
+        auto_spawn_interval: Duration,
+    )   {
         if self.auto_spawn
-            && current_instant.duration_since(self.last_auto_spawn) > Duration::from_millis(500)
+            && current_instant.duration_since(self.last_auto_spawn) > auto_spawn_interval
         {
             self.last_auto_spawn = current_instant;
-            
+        
             if self.total_queued() < max_queue {
                 let dir = input_handler.gen_random_direction();
                 let route = input_handler.gen_random_route();

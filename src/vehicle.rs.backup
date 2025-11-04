@@ -141,39 +141,32 @@ impl Vehicle {
     }
 
     pub fn can_spawn(
-        vehicles: &[Vehicle],
-        direction: Direction,
-        route: Route,
-        current_instant: Instant,
-        last_spawn: Option<Instant>,
-    ) -> bool {
-        const MIN_SPAWN_INTERVAL: Duration = Duration::from_millis(240);
-
-        // Time check
-        if let Some(last) = last_spawn {
-            if current_instant.duration_since(last) < MIN_SPAWN_INTERVAL {
-                return false;
-            }
+    vehicles: &[Vehicle],
+    direction: Direction,
+    route: Route,
+    current_instant: Instant,
+    last_spawn: Option<Instant>,
+    spawn_cooldown: Duration,
+) -> bool {
+    // Check cooldown
+    if let Some(last) = last_spawn {
+        if current_instant.duration_since(last) < spawn_cooldown {
+            return false;
         }
-
-        // Lane-aware distance check
-        for v in vehicles
-            .iter()
-            .filter(|v| v.direction == direction && v.route == route)
-        {
-            let distance = match direction {
-                Direction::North => SCREEN_BOTTOM_Y - v.y,
-                Direction::South => v.y + (VEHICLE_MAX as i32),
-                Direction::East => v.x + (VEHICLE_MAX as i32),
-                Direction::West => SCREEN_RIGHT_X - v.x,
-            };
-
-            if distance < SAFE_DISTANCE + VEHICLE_MAX as i32 {
-                return false;
-            }
-        }
-        true
     }
+    
+    // Check if spawn position is clear
+    let (x, y, _, _) = Vehicle::calculate_start_position(direction, route);
+    
+    !vehicles.iter().any(|v| {
+        v.start_direction == direction
+            && v.route == route
+            && match direction {
+                Direction::North | Direction::South => (v.y - y).abs() < 100,
+                Direction::East | Direction::West => (v.x - x).abs() < 100,
+            }
+    })
+}
 
     /// Primary movement and logic update per frame.
     pub fn update(&mut self, all_vehicles: Vec<Vehicle>, dt: Duration,close_call_counter: &mut u32) ->Option<(u32,u32)>{

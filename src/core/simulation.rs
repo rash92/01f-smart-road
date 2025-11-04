@@ -1,20 +1,20 @@
+use crate::config::SimulationConfig;
 use crate::core::GameState;
 use crate::input::InputHandler;
 use std::time::{Duration, Instant};
 
 /// Coordinates the simulation game loop
 pub struct SimulationCoordinator {
-    pub max_spawn_queue: u32,
+    pub config: SimulationConfig,
 }
 
 impl SimulationCoordinator {
-    /// Create a new simulation coordinator
-    pub fn new(max_spawn_queue: u32) -> Self {
-        SimulationCoordinator { max_spawn_queue }
+    /// Create a new simulation coordinator with config
+    pub fn new(config: SimulationConfig) -> Self {
+        SimulationCoordinator { config }
     }
 
     /// Process one simulation tick
-    /// Returns false if simulation should exit
     pub fn tick(
         &self,
         game_state: &mut GameState,
@@ -23,7 +23,12 @@ impl SimulationCoordinator {
         current_instant: Instant,
     ) {
         // Handle auto-spawn
-        game_state.handle_auto_spawn(current_instant, input_handler, self.max_spawn_queue);
+        game_state.handle_auto_spawn(
+            current_instant,
+            input_handler,
+            self.config.max_spawn_queue,
+            Duration::from_millis(self.config.auto_spawn_interval_ms),
+        );
 
         // Don't update if paused
         if game_state.paused {
@@ -31,7 +36,10 @@ impl SimulationCoordinator {
         }
 
         // Process spawn queue
-        game_state.process_spawn_queue(current_instant);
+        game_state.process_spawn_queue(
+            current_instant,
+            Duration::from_millis(self.config.spawn_cooldown_ms),
+        );
 
         // Update all vehicles
         game_state.update_vehicles(dt);

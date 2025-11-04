@@ -1,4 +1,5 @@
 mod constants;
+mod config;
 mod core;
 mod vehicle;
 mod rendering;
@@ -19,6 +20,7 @@ use core::{GameState, SimulationCoordinator};
 use input::InputHandler;
 use rendering::Renderer;
 use stats::{display_statistics, display_stats_overlay};
+use config::SimulationConfig;
 
 fn main() -> Result<(), String> {
     // Initialize SDL2
@@ -55,10 +57,14 @@ fn main() -> Result<(), String> {
     // ========================================
     // PHASE 5 CHANGE: Simulation Coordinator!
     // ========================================
+    let config = SimulationConfig::default()
+    .with_screen_size(SCREEN_WIDTH, SCREEN_WIDTH)
+    .with_spawn_settings(1, 500, 500); // max_queue, cooldown_ms, auto_interval_ms
+
     let mut game_state = GameState::new();
     let mut input_handler = InputHandler::new();
     let mut renderer = Renderer::new();
-    let simulation = SimulationCoordinator::new(1); // max_spawn_queue = 1
+    let simulation = SimulationCoordinator::new(config);
     
     let mut event_pump = sdl_context.event_pump()?;
     let mut last_instant = Instant::now();
@@ -76,7 +82,7 @@ fn main() -> Result<(), String> {
                     input::InputAction::Exit => break 'running,
                     
                     input::InputAction::SpawnVehicle(dir, route) => {
-                        game_state.queue_spawn(dir, route, simulation.max_spawn_queue);
+                    game_state.queue_spawn(dir, route, simulation.config.max_spawn_queue);
                     }
                     
                     input::InputAction::ToggleAutoSpawn => {
