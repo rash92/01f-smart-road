@@ -1,8 +1,7 @@
-// pub mod vehicle;
-// pub mod movement;
-// pub mod collision;
-// pub mod trajectory;
-// pub mod spawning;
+// Phase 4: Incremental Vehicle Module Split
+// This module will gradually take over from vehicle_backup
 
-// Re-export main types for convenience
-// pub use vehicle::{Vehicle, Direction, Route, VelocityTier, Position};
+// For now, just re-export everything from vehicle_backup
+// We'll move implementations here piece by piece
+
+pub use crate::vehicle_backup::*;
