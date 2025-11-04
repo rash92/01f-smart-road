@@ -1,4 +1,5 @@
 pub mod game_state;
-// pub mod simulation;  // Still commented out for Phase 5
+pub mod simulation;
 
 pub use game_state::GameState;
+pub use simulation::SimulationCoordinator;

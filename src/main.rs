@@ -15,11 +15,10 @@ use sdl2::pixels::Color;
 use std::time::{Duration, Instant};
 
 use constants::*;
-use core::GameState;
+use core::{GameState, SimulationCoordinator};
 use input::InputHandler;
 use rendering::Renderer;
 use stats::{display_statistics, display_stats_overlay};
-// Keep the rest of main.rs the same
 
 fn main() -> Result<(), String> {
     // Initialize SDL2
@@ -54,13 +53,12 @@ fn main() -> Result<(), String> {
     let texture_road = texture_creator.load_texture("assets/background.png")?;
 
     // ========================================
-    // PHASE 3 CHANGE: All state in one place!
+    // PHASE 5 CHANGE: Simulation Coordinator!
     // ========================================
     let mut game_state = GameState::new();
     let mut input_handler = InputHandler::new();
     let mut renderer = Renderer::new();
-    
-    const MAX_SPAWN_QUEUE: u32 = 1;
+    let simulation = SimulationCoordinator::new(1); // max_spawn_queue = 1
     
     let mut event_pump = sdl_context.event_pump()?;
     let mut last_instant = Instant::now();
@@ -78,7 +76,7 @@ fn main() -> Result<(), String> {
                     input::InputAction::Exit => break 'running,
                     
                     input::InputAction::SpawnVehicle(dir, route) => {
-                        game_state.queue_spawn(dir, route, MAX_SPAWN_QUEUE);
+                        game_state.queue_spawn(dir, route, simulation.max_spawn_queue);
                     }
                     
                     input::InputAction::ToggleAutoSpawn => {
@@ -94,15 +92,10 @@ fn main() -> Result<(), String> {
             }
         }
 
-        // Auto-spawn logic
-        game_state.handle_auto_spawn(current_instant, &mut input_handler, MAX_SPAWN_QUEUE);
-
-        // Logic update
-        if !game_state.paused {
-            game_state.process_spawn_queue(current_instant);
-            game_state.update_vehicles(dt);
-            game_state.cleanup_vehicles();
-        }
+        // ========================================
+        // PHASE 5: Single simulation tick call!
+        // ========================================
+        simulation.tick(&mut game_state, &mut input_handler, dt, current_instant);
 
         // Rendering
         let inst_fps = 1.0 / dt.as_secs_f32();
@@ -128,8 +121,6 @@ fn main() -> Result<(), String> {
         if frame_time < Duration::from_millis(1000 / 60) {
             std::thread::sleep(Duration::from_millis(1000 / 60) - frame_time);
         }
-
-        game_state.increment_frame();
     }
 
     // Display stats
