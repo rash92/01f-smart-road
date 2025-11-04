@@ -1,7 +1,7 @@
 // Phase 4: Incremental Vehicle Module Split
-// This module will gradually take over from vehicle_backup
+// Step 1: Extract spawning logic
 
-// For now, just re-export everything from vehicle_backup
-// We'll move implementations here piece by piece
+pub mod spawning;
 
+// Re-export everything from vehicle_backup
 pub use crate::vehicle_backup::*;

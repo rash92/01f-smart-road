@@ -11,6 +11,7 @@ impl Vehicle {
         route: Route,
         current_instant: Instant,
         last_spawn: Option<Instant>,
+        spawn_cooldown: Duration,
     ) -> bool {
         const MIN_SPAWN_INTERVAL: Duration = Duration::from_millis(240);
 
@@ -64,11 +65,11 @@ impl Vehicle {
 
     /// Generate a random velocity tier
     #[allow(dead_code)]
-    pub fn gen_random_velocity(rng: &mut impl Rng) -> super::vehicle::VelocityTier {
-        match rng.random_range(0..=2) {
-            0 => super::vehicle::VelocityTier::Slow,
-            1 => super::vehicle::VelocityTier::Medium,
-            2 => super::vehicle::VelocityTier::Fast,
+    pub fn gen_random_velocity(rng: &mut impl Rng) -> crate::vehicle_backup::VelocityTier {
+        match rng.random_range(0..3) {
+            0 => crate::vehicle_backup::VelocityTier::Slow,
+            1 => crate::vehicle_backup::VelocityTier::Medium,
+            2 => crate::vehicle_backup::VelocityTier::Fast,
             _ => unreachable!(),
         }
     }
