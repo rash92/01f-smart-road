@@ -334,7 +334,7 @@ impl Vehicle {
     }
 
     // return is bool for if it's an emergency (crash or close call) if both move and bool for if self can move if other stays still
-    pub fn emergency_check(&self, other: &Vehicle, dt: Duration,close_call_counter: &mut u32) -> (bool, bool,Option<(u32,u32)>) {
+    pub fn emergency_check(&self, other: &Vehicle, dt: Duration,close_call_counter: &mut u32,should_log: bool,suppress_logs:bool) -> (bool, bool,Option<(u32,u32)>) {
         // at least 1 to find current and next frame
         let emergency_frames = 1;
         let own_trajectory = self.get_trajectory(self.current_velocity, dt, emergency_frames);
@@ -352,37 +352,45 @@ impl Vehicle {
                     .is_overlapping(&other_trajectory[t].0, SAFE_DISTANCE)
             {
                 // --- Log Close Call/Violation ---
-                *close_call_counter += 1; // INCREMENT THE COUNT EVERY TIME A VIOLATION IS DETECTED
-            
+                // becase we call the will_collide twice, so we only count in Loop 1 
+               if !suppress_logs {
+                    *close_call_counter += 1;
+                }
+                
                 if t == 0 {
                     crash_pair = Some((self.id, other.id));
-                    
-                    println!(
-                        "crash! between \n{:?} and \n {:?} at \n {:?} and \n {:?}",
-                        (
-                            self.id,
-                            self.route,
-                            self.start_direction,
-                            self.current_velocity
-                        ),
-                        (
-                            other.id,
-                            other.route,
-                            other.start_direction,
-                            other.current_velocity
-                        ),
-                        self.get_position(),
-                        other.get_position()
-                    );
-                } else {
-                    println!(
-                        "close call! between \n {:?} and \n {:?} at \n {:?} and \n {:?}",
-                        (self.id, self.route, self.start_direction),
-                        (other.id, other.route, other.start_direction),
-                        self.get_position(),
-                        other.get_position()
-                    );
+                } 
+                
+                if should_log && !suppress_logs { 
+                    if t == 0 {
+                        println!(
+                            "💥 crash! between \n{:?} and \n {:?} at \n {:?} and \n {:?}",
+                            (
+                                self.id,
+                                self.route,
+                                self.start_direction,
+                                self.current_velocity
+                            ),
+                            (
+                                other.id,
+                                other.route,
+                                other.start_direction,
+                                other.current_velocity
+                            ),
+                            self.get_position(),
+                            other.get_position()
+                        );
+                    } else {
+                        println!(
+                            "🛑 close call! between \n {:?} and \n {:?} at \n {:?} and \n {:?}",
+                            (self.id, self.route, self.start_direction),
+                            (other.id, other.route, other.start_direction),
+                            self.get_position(),
+                            other.get_position()
+                        );
+                    }
                 }
+                
                 return (true, can_move, crash_pair);
             }
         }
@@ -588,13 +596,18 @@ impl Vehicle {
         self.time_in_system > other.time_in_system
     }
 
-    pub fn will_collide(&self, other: &Vehicle, time_per_frame: Duration, frames: u32,close_call_counter: &mut u32) -> (bool,Option<(u32,u32)>) {
+    pub fn will_collide(&self, other: &Vehicle, time_per_frame: Duration, frames: u32,close_call_counter: &mut u32,suppress_logs: bool) -> (bool,Option<(u32,u32)>) {
         let own_trajectory = self.get_trajectory(self.current_velocity, time_per_frame, frames);
         let other_trajectory = other.get_trajectory(other.current_velocity, time_per_frame, frames);
-        let (is_emergency, can_move,crash_pair ) = self.emergency_check(other, time_per_frame,close_call_counter);
+        // DETERMINE WHO IS RESPONSIBLE FOR LOGGING
+        // TODO: the issue got print twice is the should log got set up true twice
+        let should_log = self.id < other.id;
+        let (is_emergency, can_move,crash_pair ) = self.emergency_check(other, time_per_frame,close_call_counter,should_log,suppress_logs);
         
         if is_emergency {
-            println!("emergency! should i move? {}", can_move);
+            if should_log && !suppress_logs{
+                println!("⚠️ emergency! should I move? {}", can_move);
+            }
             return (!can_move,crash_pair);
         }
 
@@ -613,7 +626,7 @@ impl Vehicle {
                 //     println!("got close! {} and {} in {} frames", self.id, other.id, t);
                 //     println!("positions: {:#?} and {:#?}", own_position, other_position);
                 // }
-                return (true,crash_pair);
+                return (true,None); // Returns danger (true) but no crash ID (None)
             }
         }
         return (false,None);
@@ -727,67 +740,63 @@ impl Vehicle {
     }
 
     pub fn is_safe_to_move(
-        &self,
-        all_vehicles: Vec<Vehicle>,
-        time_per_frame: Duration,
-        frames: u32,
-        close_call_counter: &mut u32
-    ) -> (bool,Option<(u32, u32)>) {
-        
-       // Safety check 1: Space before intersection (No crash/close call check needed)
+    &self,
+    all_vehicles: Vec<Vehicle>,
+    time_per_frame: Duration,
+    frames: u32,
+    close_call_counter: &mut u32
+    ) -> (bool, Option<(u32, u32)>) {
+    
+        // Safety check 1: Space before intersection (No crash/close call check needed)
         if self.space_before_intersection(all_vehicles.clone()){
             return (true, None);
         }
         
+        // Flag to track if ANY collision was detected in the ID-filtered loop (Loop 1)
+        let mut  is_unsafe  = false;
+        
         let potential_collisions = self.get_potential_collision_vehicles(all_vehicles);
-   
-        // --- 1. Find the FIRST Unique CRASH (t=0) ---
-    
-    // We use .find() to look for the first vehicle that causes a CRASH.
-    let collision_result = potential_collisions
+        // --- Loop 1: Counting and Unique Crash Check (Filtered by ID) ---
+        // This loop ensures close_call_counter is incremented only once per pair, per frame.
+        for vehicle in potential_collisions.iter() {
+            
+            // Only check and count if 'self' has the smaller ID.
+            if self.id < vehicle.id { 
+                
+                // will_collide call: This is where the close_call_counter is incremented.
+                let (is_collision, crash_pair) = 
+                    self.will_collide(vehicle, time_per_frame, frames, close_call_counter,false); 
+                
+                // Check for Unique CRASH (t=0) and return immediately
+                if let Some(crash_pair) = crash_pair {
+                    return (false, Some(crash_pair)); // Found CRASH, exit!
+                }
+                
+                // Record if ANY collision danger was found in this check (t >= 1 close calls)
+                if is_collision {
+                    is_unsafe = true; 
+                }
+            }
+        } 
+
+        // --- Loop 2: Final Safety Check (Unfiltered) ---
+       // This check determines the vehicle's actual safety status against ALL threats.
+        
+        let is_unsafe_to_proceed = potential_collisions
         .iter()
-        // Map the vehicle into the result of the collision check
-        .map(|vehicle| {
-            // NOTE: will_collide must now accept and pass the counter down to emergency_check.
-            self.will_collide(vehicle, time_per_frame, frames, close_call_counter) 
-        })
-        // Find the first result where a crash ID pair is returned (t=0 crash)
-        .find(|(_is_collision, crash_pair)| crash_pair.is_some());
-    
-    if let Some((_, crash_pair)) = collision_result {
-        // A unique crash (t=0) was found. The counter was already incremented 
-        // inside emergency_check during the .map() iterator above.
-        return (false, crash_pair); // Not safe, return the crash pair
+        // We check safety against ALL vehicles, but use a dummy counter (&mut 0) 
+        // to prevent double-counting the close_call_counter.
+        .any(|vehicle| {
+            // .0 returns the boolean safety status (true if there is a collision risk)
+            // we parse suppress_logs to true, becase we dont want to print the close call report again in second loop
+            self.will_collide(vehicle, time_per_frame, frames, &mut 0,true).0 
+        });
+        
+        // --- Final Decision ---
+        if is_unsafe || is_unsafe_to_proceed{
+            return (false, None); // Not safe, but no unique crash ID to return
+        } else {
+            return (true, None); // Safe
+        }
     }
-
-    // --- 2. Check General Safety (Close Calls) ---
-    
-    // The previous iteration over the vehicles already called will_collide and incremented the counter.
-    // However, since .find() consumes the iterator, we need to re-check the safety flag.
-    // The most efficient way to avoid double-counting is to track the status *without* recalling will_collide.
-    // Since this is difficult with the iterator structure, we will use a dedicated safety check:
-
-    // We only need to know if ANY collision (close call or crash) was detected.
-    // If the crash_pair was None, we still need to check the safety boolean (the .0 element).
-    // The problem is that the first loop was consumed.
-
-    // A simpler way is to use .any() for the general safety flag (accepting a slight inefficiency
-    // or assuming `will_collide` is safe to run multiple times):
-    
-    let is_safe = !potential_collisions
-        .iter()
-        // Re-run the safety check. Since no t=0 crash was found, we just check the boolean result (.0).
-        // This is where you need to be careful: If will_collide increments the counter, 
-        // you will double-count close calls here.
-        .any(|vehicle| 
-            // We MUST ensure the counter is NOT double-incremented here. 
-            // For now, we assume will_collide only returns the boolean safety status.
-            // The first .map() already did the counting.
-            self.will_collide(vehicle, time_per_frame, frames, close_call_counter).0
-        );
-    
-    // If we reach here, no t=0 crash was found (crash_pair is None)
-    // The close_call_counter has been updated for all violations.
-    (is_safe, None)
-}
 }

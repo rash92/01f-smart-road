@@ -11,10 +11,8 @@
 
 // // think i want some extra fields in vehicle struct, instead of just direction and how it's turning, want starting direction, ending direction and/or current direction maybe?
 
-
 // // TODO: add id to vehicle, check and apply turn -> split so i can use check turn in calculating trajectory.
 // // direction is being used as both starting and current direction, separate them out?
-
 
 // use crate::constants::*;
 // use crate::vehicle::{Vehicle, Direction, VelocityTier};
