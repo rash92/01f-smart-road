@@ -65,11 +65,11 @@ impl Vehicle {
 
     /// Generate a random velocity tier
     #[allow(dead_code)]
-    pub fn gen_random_velocity(rng: &mut impl Rng) -> crate::vehicle_backup::VelocityTier {
+    pub fn gen_random_velocity(rng: &mut impl Rng) -> crate::vehicle::VelocityTier {
         match rng.random_range(0..3) {
-            0 => crate::vehicle_backup::VelocityTier::Slow,
-            1 => crate::vehicle_backup::VelocityTier::Medium,
-            2 => crate::vehicle_backup::VelocityTier::Fast,
+            0 => crate::vehicle::VelocityTier::Slow,
+            1 => crate::vehicle::VelocityTier::Medium,
+            2 => crate::vehicle::VelocityTier::Fast,
             _ => unreachable!(),
         }
     }

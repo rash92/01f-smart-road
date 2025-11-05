@@ -1,4 +1,4 @@
-use crate::vehicle_backup::{Route, Vehicle};
+use crate::vehicle::{Route, Vehicle};
 use std::time::Duration;
 
 /// Check if it's safe for a vehicle to move into the intersection

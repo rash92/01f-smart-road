@@ -1,26 +1,22 @@
-mod constants;
 mod config;
+mod constants;
 mod core;
-mod vehicle;
-mod rendering;
 mod input;
-mod stats;
+mod rendering;
 mod smart_intersection;
-
-// TEMPORARY: Keep old vehicle code accessible during migration
-#[path = "vehicle.rs.backup"]
-mod vehicle_backup;
+mod stats;
+mod vehicle;
 
 use sdl2::image::{self, InitFlag, LoadTexture};
 use sdl2::pixels::Color;
 use std::time::{Duration, Instant};
 
+use config::SimulationConfig;
 use constants::*;
 use core::{GameState, SimulationCoordinator};
 use input::InputHandler;
 use rendering::Renderer;
 use stats::{display_statistics, display_stats_overlay};
-use config::SimulationConfig;
 
 fn main() -> Result<(), String> {
     // Initialize SDL2
@@ -58,14 +54,14 @@ fn main() -> Result<(), String> {
     // PHASE 5 CHANGE: Simulation Coordinator!
     // ========================================
     let config = SimulationConfig::default()
-    .with_screen_size(SCREEN_WIDTH, SCREEN_WIDTH)
-    .with_spawn_settings(1, 500, 500); // max_queue, cooldown_ms, auto_interval_ms
+        .with_screen_size(SCREEN_WIDTH, SCREEN_WIDTH)
+        .with_spawn_settings(1, 500, 500); // max_queue, cooldown_ms, auto_interval_ms
 
     let mut game_state = GameState::new();
     let mut input_handler = InputHandler::new();
     let mut renderer = Renderer::new();
     let simulation = SimulationCoordinator::new(config);
-    
+
     let mut event_pump = sdl_context.event_pump()?;
     let mut last_instant = Instant::now();
     let mut fps_smoothed: f32 = 60.0;
@@ -80,19 +76,19 @@ fn main() -> Result<(), String> {
             if let Some(action) = input_handler.handle_event(&event) {
                 match action {
                     input::InputAction::Exit => break 'running,
-                    
+
                     input::InputAction::SpawnVehicle(dir, route) => {
-                    game_state.queue_spawn(dir, route, simulation.config.max_spawn_queue);
+                        game_state.queue_spawn(dir, route, simulation.config.max_spawn_queue);
                     }
-                    
+
                     input::InputAction::ToggleAutoSpawn => {
                         game_state.auto_spawn = !game_state.auto_spawn;
                     }
-                    
+
                     input::InputAction::TogglePause => {
                         game_state.paused = !game_state.paused;
                     }
-                    
+
                     input::InputAction::None => {}
                 }
             }

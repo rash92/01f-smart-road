@@ -1,4 +1,4 @@
-use crate::vehicle_backup::{Direction, Position, Vehicle};
+use crate::vehicle::{Direction, Position, Vehicle};
 use std::time::Duration;
 
 /// Calculate the trajectory of a vehicle for a given number of frames

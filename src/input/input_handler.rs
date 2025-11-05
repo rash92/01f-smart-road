@@ -1,7 +1,7 @@
-use crate::vehicle_backup::{Direction, Route, Vehicle};
+use crate::vehicle::{Direction, Route, Vehicle};
+use rand::Rng;
 use sdl2::event::Event;
 use sdl2::keyboard::Keycode;
-use rand::Rng;
 
 /// Represents the different actions a user can take via input
 #[derive(Debug, Clone)]
@@ -27,9 +27,7 @@ pub struct InputHandler {
 impl InputHandler {
     /// Create a new InputHandler
     pub fn new() -> Self {
-        InputHandler {
-            rng: rand::rng(),
-        }
+        InputHandler { rng: rand::rng() }
     }
 
     /// Generate a random direction (exposed for auto-spawn)
@@ -43,17 +41,17 @@ impl InputHandler {
     }
 
     /// Process SDL events and return the corresponding action
-    /// 
+    ///
     /// Returns Some(InputAction) if an action should be taken, None if event should be ignored
     pub fn handle_event(&mut self, event: &Event) -> Option<InputAction> {
         match event {
             Event::Quit { .. } => Some(InputAction::Exit),
-            
+
             Event::KeyDown {
                 keycode: Some(keycode),
                 ..
             } => self.handle_keypress(*keycode),
-            
+
             _ => None,
         }
     }

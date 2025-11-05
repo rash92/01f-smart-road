@@ -1,5 +1,5 @@
 use crate::constants::SAFE_DISTANCE;
-use crate::vehicle_backup::Position;
+use crate::vehicle::Position;
 
 /// Check if two positions overlap with a safety margin
 pub fn positions_overlap(pos1: &Position, pos2: &Position, safety: i32) -> bool {
@@ -10,7 +10,7 @@ pub fn positions_overlap(pos1: &Position, pos2: &Position, safety: i32) -> bool 
     let mut pos1_y2 = pos1.y + pos1.h as i32;
 
     // Extend the bounds based on the direction and safety distance
-    use crate::vehicle_backup::Direction;
+    use crate::vehicle::Direction;
     match pos1.direction {
         Direction::North => {
             pos1_y1 -= safety;
@@ -33,10 +33,8 @@ pub fn positions_overlap(pos1: &Position, pos2: &Position, safety: i32) -> bool 
     let pos2_y2 = pos2.y + pos2.h as i32;
 
     // Use the Separation Axis Theorem (SAT) non-overlapping check
-    let is_not_overlapping = pos1_x2 <= pos2_x1
-        || pos1_x1 >= pos2_x2
-        || pos1_y2 <= pos2_y1
-        || pos1_y1 >= pos2_y2;
+    let is_not_overlapping =
+        pos1_x2 <= pos2_x1 || pos1_x1 >= pos2_x2 || pos1_y2 <= pos2_y1 || pos1_y1 >= pos2_y2;
 
     !is_not_overlapping
 }
@@ -44,24 +42,22 @@ pub fn positions_overlap(pos1: &Position, pos2: &Position, safety: i32) -> bool 
 /// Check if a vehicle will collide with another vehicle
 /// Returns (will_collide, crash_pair)
 pub fn check_collision(
-    vehicle: &crate::vehicle_backup::Vehicle,
-    other: &crate::vehicle_backup::Vehicle,
+    vehicle: &crate::vehicle::Vehicle,
+    other: &crate::vehicle::Vehicle,
     time_per_frame: std::time::Duration,
     frames: u32,
     close_call_counter: &mut u32,
 ) -> (bool, Option<(u32, u32)>) {
     use crate::smart_intersection::trajectory::calculate_trajectory;
-    
-    let own_trajectory = calculate_trajectory(vehicle, vehicle.current_velocity, time_per_frame, frames);
-    let other_trajectory = calculate_trajectory(other, other.current_velocity, time_per_frame, frames);
-    
+
+    let own_trajectory =
+        calculate_trajectory(vehicle, vehicle.current_velocity, time_per_frame, frames);
+    let other_trajectory =
+        calculate_trajectory(other, other.current_velocity, time_per_frame, frames);
+
     // Emergency check first (immediate collision at t=0 or t=1)
-    let (is_emergency, can_move, crash_pair) = check_emergency(
-        vehicle,
-        other,
-        time_per_frame,
-        close_call_counter,
-    );
+    let (is_emergency, can_move, crash_pair) =
+        check_emergency(vehicle, other, time_per_frame, close_call_counter);
 
     if is_emergency {
         return (!can_move, crash_pair);
@@ -91,18 +87,20 @@ pub fn check_collision(
 /// Emergency check - checks immediate collision (t=0 and t=1)
 /// Returns (is_emergency, can_move, crash_pair)
 fn check_emergency(
-    vehicle: &crate::vehicle_backup::Vehicle,
-    other: &crate::vehicle_backup::Vehicle,
+    vehicle: &crate::vehicle::Vehicle,
+    other: &crate::vehicle::Vehicle,
     dt: std::time::Duration,
     close_call_counter: &mut u32,
 ) -> (bool, bool, Option<(u32, u32)>) {
     use crate::smart_intersection::trajectory::calculate_trajectory;
-    
+
     // Check only 1 frame ahead for emergency
     let emergency_frames = 1;
-    let own_trajectory = calculate_trajectory(vehicle, vehicle.current_velocity, dt, emergency_frames);
-    let other_trajectory = calculate_trajectory(other, other.current_velocity, dt, emergency_frames);
-    
+    let own_trajectory =
+        calculate_trajectory(vehicle, vehicle.current_velocity, dt, emergency_frames);
+    let other_trajectory =
+        calculate_trajectory(other, other.current_velocity, dt, emergency_frames);
+
     let can_move = !positions_overlap(&own_trajectory[1].0, &other_trajectory[0].0, SAFE_DISTANCE);
 
     let mut crash_pair: Option<(u32, u32)> = None;

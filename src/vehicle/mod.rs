@@ -1,8 +1,10 @@
-// Phase 4: Incremental Vehicle Module Split
+// Phase 4: Incremental Vehicle Module Split - COMPLETE!
 // Step 1: Spawning logic ✓
 // Step 2: Rendering logic ✓
-// Step 3: Core struct and basic methods
+// Step 3: Core struct and basic methods ✓
+// Step 4: Movement and update logic ✓
 
+pub mod movement;
 pub mod rendering;
 pub mod spawning;
 pub mod vehicle;
