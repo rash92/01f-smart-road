@@ -67,6 +67,8 @@ fn main() -> Result<(), String> {
     let mut total_crashes: u32 = 0;
     let mut total_close_calls: u32 = 0; // Simple frame-by-frame counter for *any* violation
     let mut recorded_crashes: HashSet<(u32, u32)> = HashSet::new();
+    let mut total_dangers: u32 = 0; // real close calls
+    let mut recorded_dangers: HashSet<(u32, u32)> = HashSet::new();
     let mut auto_spawn = false;
 
     let mut event_pump = sdl_context.event_pump()?;
@@ -268,9 +270,10 @@ fn main() -> Result<(), String> {
             let all_vehicles = vehicles.clone();
             for vehicle in vehicles.iter_mut() {
                 // Vehicle movement is now based on its current velocity
-                let crash_result = vehicle.update(all_vehicles.clone(), dt, &mut total_close_calls);
+                let (crash_result, danger_result) =
+                    vehicle.update(all_vehicles.clone(), dt, &mut total_close_calls);
 
-                // calculate close call
+                // calculate crash count
                 if let Some((id_a, id_b)) = crash_result {
                     // 1. Normalize the pair
                     let crash_key = if id_a < id_b {
@@ -284,6 +287,21 @@ fn main() -> Result<(), String> {
                     if recorded_crashes.insert(crash_key) {
                         total_crashes += 1;
                         println!("🚨 NEW CRASH RECORDED! Total Crashes: {}", total_crashes);
+                    }
+                }
+
+                // calculate uniq close call count
+                if let Some((id_a, id_b)) = danger_result {
+                    // 1. Normalize the pair
+                    let close_key = if id_a < id_b {
+                        (id_a, id_b)
+                    } else {
+                        (id_b, id_a)
+                    };
+
+                    if recorded_dangers.insert(close_key) {
+                        total_dangers += 1;
+                        println!("🚨 NEW DANGER RECORDED! Total DANGERS: {}", total_dangers);
                     }
                 }
 
@@ -395,7 +413,7 @@ fn main() -> Result<(), String> {
         min_velocity_achieved,
         max_clearance_time,
         min_clearance_time,
-        total_close_calls,
+        total_dangers,
     )?;
 
     // Also print to console
@@ -405,7 +423,7 @@ fn main() -> Result<(), String> {
         min_velocity_achieved,
         max_clearance_time,
         min_clearance_time,
-        total_close_calls,
+        total_dangers,
     );
     println!("{}", stats_window);
 

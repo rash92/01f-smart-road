@@ -227,32 +227,37 @@ impl Vehicle {
     }
 
     /// Primary movement and logic update per frame.
-    pub fn update(&mut self, all_vehicles: Vec<Vehicle>, dt: Duration,close_call_counter: &mut u32) ->Option<(u32,u32)>{
+    pub fn update(&mut self, all_vehicles: Vec<Vehicle>, dt: Duration,close_call_counter: &mut u32) ->(Option<(u32,u32)>,Option<(u32,u32)>){
         // 1. Update time in system
         self.time_in_system += dt;
         let secs_to_pass_intersection =
             (INTERSECTION_END - INTERSECTION_START) as f32 / self.current_velocity as f32;
         let frames_to_pass_intersection =
             (secs_to_pass_intersection / dt.as_secs_f32()).ceil() as u32;
+        let mut close_pair: Option<(u32, u32)> = None;
 
         // 3. Detect intersection entry (must run BEFORE movement and turning)
         // if !self.in_intersection && !self.past_intersection{
         if !self.in_intersection {
             // 1. Call is_safe_to_move and capture the results, passing the counter
-            let (is_safe, crash_pair) = 
+            let (is_safe, crash_pair,close_pair_data) = 
                 self.is_safe_to_move(all_vehicles.clone(), dt, frames_to_pass_intersection, close_call_counter); // <-- Pass the counter
-            
+
+            if close_pair_data.is_some() {
+                close_pair = close_pair_data;
+            };
+        
             // 2. Check for unique CRASH (t=0) first
-            if crash_pair.is_some() {
+            if crash_pair.is_some(){
                 // A CRASH (t=0) occurred, return the unique IDs to the main loop for logging
                 self.waiting = true;
-                return crash_pair;
+                return (crash_pair,close_pair);
             }
 
             // 3. Check for general safety issue (which includes close calls handled by the counter)
             if !is_safe {
                 self.waiting = true;
-                return None; // No unique crash, just a safety block
+                return (None,close_pair); // No unique crash, just a safety block
             }
             
             // If safe
@@ -261,10 +266,22 @@ impl Vehicle {
         }
 
         // should only enter intersection if it's safe, if this hits then something went wrong and can call it a close call/ crash.
-       if self.in_intersection && !self.is_safe_to_move(all_vehicles.clone(), dt, 2, close_call_counter).0 { // <-- Pass the counter
-        return None;
-       }
-
+       /* if self.in_intersection && !self.is_safe_to_move(all_vehicles.clone(), dt, 2, close_call_counter).0 { // <-- Pass the counter
+        return (None,close_pair);
+       } */
+        if self.in_intersection {
+            let (is_safe_to_proceed, _, close_pair_data) = 
+                self.is_safe_to_move(all_vehicles.clone(), dt, 2, close_call_counter);
+            
+            // If crash/danger is detected, prioritize returning the data.
+            if close_pair_data.is_some() {
+               close_pair= close_pair_data;
+            }
+            if !is_safe_to_proceed {
+                return (None,close_pair);
+            }
+        }
+        
         self.update_position(self.calculate_new_position(self.current_velocity as f32, dt));
 
         if self.in_intersection && !self.past_intersection {
@@ -272,7 +289,7 @@ impl Vehicle {
         }
         
         // Default return: no crash detected this frame
-        None
+       (None,close_pair)
     }
     
     /// Checks if the vehicle has crossed the intersection start boundary.
@@ -334,7 +351,7 @@ impl Vehicle {
     }
 
     // return is bool for if it's an emergency (crash or close call) if both move and bool for if self can move if other stays still
-    pub fn emergency_check(&self, other: &Vehicle, dt: Duration,close_call_counter: &mut u32,should_log: bool,suppress_logs:bool) -> (bool, bool,Option<(u32,u32)>) {
+    pub fn emergency_check(&self, other: &Vehicle, dt: Duration,close_call_counter: &mut u32,should_log: bool,suppress_logs:bool) -> (bool, bool,Option<(u32,u32)>,Option<(u32,u32)>) {
         // at least 1 to find current and next frame
         let emergency_frames = 1;
         let own_trajectory = self.get_trajectory(self.current_velocity, dt, emergency_frames);
@@ -344,6 +361,7 @@ impl Vehicle {
             .is_overlapping(&other_trajectory[0].0, SAFE_DISTANCE);
         
         let mut crash_pair : Option<(u32, u32)> = None; 
+        let mut close_pair : Option<(u32, u32)> = None; 
 
         for t in 0..=emergency_frames as usize {
             if self.id != other.id
@@ -355,6 +373,7 @@ impl Vehicle {
                 // becase we call the will_collide twice, so we only count in Loop 1 
                if !suppress_logs {
                     *close_call_counter += 1;
+                    close_pair = Some((self.id, other.id));
                 }
                 
                 if t == 0 {
@@ -391,10 +410,10 @@ impl Vehicle {
                     }
                 }
                 
-                return (true, can_move, crash_pair);
+                return (true, can_move, crash_pair,close_pair);
             }
         }
-        (false, true, None)
+        (false, true, None,close_pair)
     }
 
     fn calculate_turn_point(direction: Direction, route: Route) -> (i32, i32) {
@@ -596,24 +615,30 @@ impl Vehicle {
         self.time_in_system > other.time_in_system
     }
 
-    pub fn will_collide(&self, other: &Vehicle, time_per_frame: Duration, frames: u32,close_call_counter: &mut u32,suppress_logs: bool) -> (bool,Option<(u32,u32)>) {
+    pub fn will_collide(&self, other: &Vehicle, time_per_frame: Duration, frames: u32,close_call_counter: &mut u32,suppress_logs: bool) -> (bool,Option<(u32,u32)>,Option<(u32,u32)>) {
         let own_trajectory = self.get_trajectory(self.current_velocity, time_per_frame, frames);
         let other_trajectory = other.get_trajectory(other.current_velocity, time_per_frame, frames);
+         let mut close_pair = None;
+        
         // DETERMINE WHO IS RESPONSIBLE FOR LOGGING
         // TODO: the issue got print twice is the should log got set up true twice
         let should_log = self.id < other.id;
-        let (is_emergency, can_move,crash_pair ) = self.emergency_check(other, time_per_frame,close_call_counter,should_log,suppress_logs);
+        let (is_emergency, can_move,crash_pair ,close_pair_data) = self.emergency_check(other, time_per_frame,close_call_counter,should_log,suppress_logs);
+        
+        if close_pair_data.is_some() {
+           close_pair= close_pair_data;
+        };
         
         if is_emergency {
             if should_log && !suppress_logs{
                 println!("⚠️ emergency! should I move? {}", can_move);
             }
-            return (!can_move,crash_pair);
+            return (!can_move,crash_pair,close_pair);
         }
 
         // don't check against self, and give priority to cars that spawned first to avoid gridlock
         if self.id == other.id || (self.has_priority(other)) {
-            return (false,None);
+            return (false,None,close_pair);
         }
         for t in 1..own_trajectory.len() {
             let own_position = own_trajectory[t].0;
@@ -626,10 +651,10 @@ impl Vehicle {
                 //     println!("got close! {} and {} in {} frames", self.id, other.id, t);
                 //     println!("positions: {:#?} and {:#?}", own_position, other_position);
                 // }
-                return (true,None); // Returns danger (true) but no crash ID (None)
+                return (true,None,close_pair); // Returns danger (true) but no crash ID (None)
             }
         }
-        return (false,None);
+        return (false,None,None);
     }
 
     // calculate where the car will be in future at a given speed, can decide how many steps to calculate
@@ -745,15 +770,16 @@ impl Vehicle {
     time_per_frame: Duration,
     frames: u32,
     close_call_counter: &mut u32
-    ) -> (bool, Option<(u32, u32)>) {
+    ) -> (bool, Option<(u32, u32)>,Option<(u32, u32)>) {
     
         // Safety check 1: Space before intersection (No crash/close call check needed)
         if self.space_before_intersection(all_vehicles.clone()){
-            return (true, None);
+            return (true, None,None);
         }
         
         // Flag to track if ANY collision was detected in the ID-filtered loop (Loop 1)
         let mut  is_unsafe  = false;
+        let mut close_pair = None;
         
         let potential_collisions = self.get_potential_collision_vehicles(all_vehicles);
         // --- Loop 1: Counting and Unique Crash Check (Filtered by ID) ---
@@ -764,12 +790,16 @@ impl Vehicle {
             if self.id < vehicle.id { 
                 
                 // will_collide call: This is where the close_call_counter is incremented.
-                let (is_collision, crash_pair) = 
+                let (is_collision, crash_pair,close_pair_data) = 
                     self.will_collide(vehicle, time_per_frame, frames, close_call_counter,false); 
+                    
+                if close_pair_data.is_some() {
+                    close_pair = close_pair_data;
+                };
                 
                 // Check for Unique CRASH (t=0) and return immediately
-                if let Some(crash_pair) = crash_pair {
-                    return (false, Some(crash_pair)); // Found CRASH, exit!
+                if crash_pair.is_some() {
+                    return (false, crash_pair,close_pair); // Found CRASH, exit!
                 }
                 
                 // Record if ANY collision danger was found in this check (t >= 1 close calls)
@@ -794,9 +824,9 @@ impl Vehicle {
         
         // --- Final Decision ---
         if is_unsafe || is_unsafe_to_proceed{
-            return (false, None); // Not safe, but no unique crash ID to return
+            return (false, None,close_pair); // Not safe, but no unique crash ID to return
         } else {
-            return (true, None); // Safe
+            return (true, None,close_pair); // Safe
         }
     }
 }
