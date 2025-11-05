@@ -242,11 +242,6 @@ impl Vehicle {
         }
     }
 
-    /// Creates an SDL Rect from the vehicle's f32 position for rendering/collision
-    pub fn get_rect(&self) -> Rect {
-        Rect::new(self.x, self.y, self.w, self.h)
-    }
-
     fn calculate_turn_point(direction: Direction, route: Route) -> (i32, i32) {
         let lane = LANE_WIDTH as i32;
 
@@ -341,18 +336,6 @@ impl Vehicle {
                 VEHICLE_MIN,
             ),
         }
-    }
-
-    /// Calculates the remaining distance and time required to clear the intersection.
-    /// Needs to be called by the SIM manager when the vehicle enters the intersection.
-    pub fn draw(&self, canvas: &mut Canvas<Window>, texture: &Texture) {
-        let sprite_rect = match self.direction {
-            Direction::North => Rect::new(0, 0, 64, 64),
-            Direction::South => Rect::new(128, 0, 64, 64),
-            Direction::East => Rect::new(64, 0, 64, 64),
-            Direction::West => Rect::new(192, 0, 64, 64),
-        };
-        let _ = canvas.copy(texture, sprite_rect, self.get_rect());
     }
 
     /// method to check if a vehicle is still on screen
