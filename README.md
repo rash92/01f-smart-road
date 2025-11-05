@@ -16,7 +16,7 @@ This project is our traffic strategy algorithm so that AVs can pass an intersect
 
 ### Task Instructions 🧟‍♂️
 
-#### **Intersection** 🧟‍♀️
+### **Intersection** 🧟‍♀️
 
 There are various shapes of intersections. Our focus is on the widely seen cross intersection, where each lane has a different route:
 
@@ -31,7 +31,7 @@ intersection area can only be represented by the corresponding lane.
 
 ---
 
-#### **Vehicles**
+### **Vehicles**
 
 ![screenshot](./assets/coffin-zombie.png)
 
@@ -59,7 +59,7 @@ We will have to take into account the following rules:
 
 ---
 
-#### **Animation** 🐈‍⬛
+### **Animation** 🐈‍⬛
 
 Animation is required for this project. We have to find some assets for the vehicles and roads.
 
@@ -73,7 +73,7 @@ Concluding, we must animate the vehicle while moving, manipulating the image so 
 
 ---
 
-#### **Commands** 👻
+### **Commands** 👻
 
 You will have to implement several commands so that the simulation can be well tested. The commands to be implemented are the following :
 
@@ -94,7 +94,7 @@ You will have to implement several commands so that the simulation can be well t
 
 ---
 
-#### **Statistics** 🦇
+### **Statistics** 🦇
 
 Our program must be able to generate statistics. These must be displayed in a window, right after the user tries to exit the simulation.
 
@@ -127,7 +127,7 @@ This project will help you learn about:
 
 ---
 
-#### **Our Collision Avoidance Strategy** 🕷️
+### **Our Collision Avoidance Strategy** 🕷️
 
 Our simulation does not use a central traffic light system. Instead, collision avoidance is decentralized, with each autonomous vehicle managing its own safety logic.
 
@@ -145,18 +145,18 @@ If a future overlap is detected with a higher-priority vehicle, the safety check
 
 ---
 
-#### **Installation** 🕷️
+### **Installation** 🕷️
 
-### 🧩 SDL2 Setup
+#### 🧩 SDL2 Setup
 
-### Add to Cargo.toml:
+Add to Cargo.toml:
 
 ```
 [dependencies]
 sdl2 = { version = "0.38.0", features = ["ttf", "image"] }
 ```
 
-### Then install the SDL2 development libraries on your system
+Then install the SDL2 development libraries on your system
 
 The sdl2 library requires the corresponding native libraries to be installed on your system to link correctly. Since the ttf and image features are enabled, their native libraries are also required.
 
