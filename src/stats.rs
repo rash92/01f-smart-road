@@ -17,8 +17,8 @@ pub fn display_statistics(
     format!(
         "--- Simulation Statistics ---\n\
         Max number of vehicles cleared: {}\n\
-        Max velocity achieved: {} px/frame\n\
-        Min velocity achieved: {} px/frame\n\
+        Max velocity achieved: {} px/second\n\
+        Min velocity achieved: {} px/second\n\
         Max time to clear intersection: {:.2}s\n\
         Min time to clear intersection: {:.2}s\n\
         Close calls (Safety distance violation): {}\n\
@@ -80,8 +80,8 @@ pub fn display_stats_overlay(
         ("SIMULATION STATISTICS".to_string(), 0), // 0 = title
         ("".to_string(), 0),
         (format!("Vehicles Cleared: {}", vehicles_cleared), 1), // 1 = stats
-        (format!("Max Velocity: {} px/frame", max_vel), 1),
-        (format!("Min Velocity: {} px/frame", min_vel_display), 1),
+        (format!("Max Velocity: {} px/second", max_vel), 1),
+        (format!("Min Velocity: {} px/second", min_vel_display), 1),
         (format!("Max Clear Time: {:.2}s", max_time.as_secs_f32()), 1),
         (format!("Min Clear Time: {:.2}s", min_time_display), 1),
         (format!("Close Calls: {}", close_calls), 1),
