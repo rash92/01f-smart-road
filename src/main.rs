@@ -54,7 +54,7 @@ fn main() -> Result<(), String> {
 
     let mut vehicles = Vec::new();
     let mut spawn_queues: HashMap<(Direction, Route), u32> = HashMap::new();
-    const MAX_SPAWN_QUEUE: u32 = 1;
+    const MAX_SPAWN_QUEUE: u32 = 10000;
 
     // Stats and Control variables
     let mut max_velocity_achieved = 0;
@@ -65,7 +65,6 @@ fn main() -> Result<(), String> {
 
     // --- CRASH/CLOSE CALL TRACKING ---
     let mut total_crashes: u32 = 0;
-    let mut total_close_calls: u32 = 0; // Simple frame-by-frame counter for *any* violation
     let mut recorded_crashes: HashSet<(u32, u32)> = HashSet::new();
     let mut total_dangers: u32 = 0; // real close calls
     let mut recorded_dangers: HashSet<(u32, u32)> = HashSet::new();
@@ -271,7 +270,7 @@ fn main() -> Result<(), String> {
             for vehicle in vehicles.iter_mut() {
                 // Vehicle movement is now based on its current velocity
                 let (crash_result, danger_result) =
-                    vehicle.update(all_vehicles.clone(), dt, &mut total_close_calls);
+                    vehicle.update(all_vehicles.clone(), dt);
 
                 // calculate crash count
                 if let Some((id_a, id_b)) = crash_result {
