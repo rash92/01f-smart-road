@@ -4,9 +4,11 @@
 // Step 3: Core struct and basic methods ✓
 // Step 4: Movement and update logic ✓
 
+pub mod collision;
 pub mod movement;
 pub mod rendering;
 pub mod spawning;
+pub mod trajectory;
 pub mod vehicle;
 
 // Re-export main types for convenience

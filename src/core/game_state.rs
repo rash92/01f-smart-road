@@ -127,13 +127,19 @@ impl GameState {
 
         // Collect crash results first to avoid borrow issues
         let mut crashes_to_record = Vec::new();
+        // Collect close call pairs this frame to dedupe and print once
+        let mut close_calls_this_frame: Vec<(u32, u32)> = Vec::new();
 
         for vehicle in self.vehicles.iter_mut() {
-            let crash_result =
+            let (crash_result, close_result) =
                 vehicle.update(all_vehicles.clone(), dt, &mut self.total_close_calls);
 
             if let Some((id_a, id_b)) = crash_result {
                 crashes_to_record.push((id_a, id_b));
+            }
+
+            if let Some((a, b)) = close_result {
+                close_calls_this_frame.push((a, b));
             }
 
             // Update velocity stats inline
@@ -158,6 +164,19 @@ impl GameState {
                 println!(
                     "🚨 NEW CRASH RECORDED! Total Crashes: {}",
                     self.total_crashes
+                );
+            }
+        }
+
+        // Dedupe and print close calls once per frame
+        use std::collections::HashSet as HS;
+        let mut seen: HS<(u32, u32)> = HS::new();
+        for (a, b) in close_calls_this_frame.into_iter() {
+            let key = if a < b { (a, b) } else { (b, a) };
+            if seen.insert(key) {
+                println!(
+                    "🛑 CLOSE CALL detected between {:?}. Total Close Calls: {}",
+                    key, self.total_close_calls
                 );
             }
         }

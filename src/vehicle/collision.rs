@@ -85,6 +85,54 @@ impl Vehicle {
         }
     }
 
+    // return is bool for if it's an emergency (crash or close call) if both move and bool for if self can move if other stays still
+    pub fn emergency_check(
+        &self,
+        other: &Vehicle,
+        dt: std::time::Duration,
+        close_call_counter: &mut u32,
+        _should_log: bool,
+        suppress_logs: bool,
+    ) -> (bool, bool, Option<(u32, u32)>, Option<(u32, u32)>) {
+        // at least 1 to find current and next frame
+        let emergency_frames = 1;
+        let own_trajectory =
+            super::trajectory::get_trajectory(self, self.current_velocity, dt, emergency_frames);
+        let other_trajectory =
+            super::trajectory::get_trajectory(other, other.current_velocity, dt, emergency_frames);
+        let can_move = !own_trajectory[1]
+            .0
+            .is_overlapping(&other_trajectory[0].0, SAFE_DISTANCE);
+
+        let mut crash_pair: Option<(u32, u32)> = None;
+        let mut close_pair: Option<(u32, u32)> = None;
+
+        for t in 0..=emergency_frames as usize {
+            if self.id != other.id
+                && own_trajectory[t]
+                    .0
+                    .is_overlapping(&other_trajectory[t].0, SAFE_DISTANCE)
+            {
+                // --- Log Close Call/Violation ---
+                if !suppress_logs {
+                    *close_call_counter += 1;
+                    close_pair = Some((self.id, other.id));
+                }
+
+                if t == 0 {
+                    crash_pair = Some((self.id, other.id));
+                }
+
+                // Logging is handled centrally by GameState to avoid duplicate prints.
+                // The emergency check still updates the close call counter and returns
+                // crash/close pairs for the caller to decide how to report them.
+
+                return (true, can_move, crash_pair, close_pair);
+            }
+        }
+        (false, true, None, close_pair)
+    }
+
     /// Check if vehicle will collide with another
     pub fn will_collide(&self, other: &Vehicle, time_per_frame: Duration, frames: u32) -> bool {
         let own_trajectory =

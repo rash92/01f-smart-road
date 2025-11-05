@@ -32,7 +32,7 @@ impl Vehicle {
         all_vehicles: Vec<Vehicle>,
         dt: Duration,
         close_call_counter: &mut u32,
-    ) -> Option<(u32, u32)> {
+    ) -> (Option<(u32, u32)>, Option<(u32, u32)>) {
         // 1. Update time in system
         self.time_in_system += dt;
         let secs_to_pass_intersection =
@@ -43,7 +43,7 @@ impl Vehicle {
         // 3. Detect intersection entry (must run BEFORE movement and turning)
         if !self.in_intersection {
             // 1. Call is_safe_to_move and capture the results, passing the counter
-            let (is_safe, crash_pair) = self.is_safe_to_move(
+            let (is_safe, crash_pair, close_pair) = self.is_safe_to_move(
                 all_vehicles.clone(),
                 dt,
                 frames_to_pass_intersection,
@@ -54,13 +54,13 @@ impl Vehicle {
             if crash_pair.is_some() {
                 // A CRASH (t=0) occurred, return the unique IDs to the main loop for logging
                 self.waiting = true;
-                return crash_pair;
+                return (crash_pair, close_pair);
             }
 
             // 3. Check for general safety issue (which includes close calls handled by the counter)
             if !is_safe {
                 self.waiting = true;
-                return None; // No unique crash, just a safety block
+                return (None, close_pair); // No unique crash, just a safety block
             }
 
             // If safe
@@ -69,12 +69,18 @@ impl Vehicle {
         }
 
         // should only enter intersection if it's safe, if this hits then something went wrong and can call it a close call/ crash.
-        if self.in_intersection
-            && !self
-                .is_safe_to_move(all_vehicles.clone(), dt, 2, close_call_counter)
-                .0
-        {
-            return None;
+        if self.in_intersection {
+            let (is_safe_to_proceed, _, close_pair_data) =
+                self.is_safe_to_move(all_vehicles.clone(), dt, 2, close_call_counter);
+
+            // Prioritize returning close_pair if detected
+            if close_pair_data.is_some() {
+                return (None, close_pair_data);
+            }
+
+            if !is_safe_to_proceed {
+                return (None, close_pair_data);
+            }
         }
 
         self.update_position(self.calculate_new_position(self.current_velocity as f32, dt));
@@ -84,7 +90,7 @@ impl Vehicle {
         }
 
         // Default return: no crash detected this frame
-        None
+        (None, None)
     }
 
     // returns (new_x position, new_y position, new width, new height). if turning width and height get swapped, if not turning they stay the same.
@@ -180,7 +186,7 @@ impl Vehicle {
         time_per_frame: Duration,
         frames: u32,
         close_call_counter: &mut u32,
-    ) -> (bool, Option<(u32, u32)>) {
+    ) -> (bool, Option<(u32, u32)>, Option<(u32, u32)>) {
         crate::smart_intersection::is_safe_to_move(
             self,
             all_vehicles,

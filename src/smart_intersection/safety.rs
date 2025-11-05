@@ -2,53 +2,68 @@ use crate::vehicle::{Route, Vehicle};
 use std::time::Duration;
 
 /// Check if it's safe for a vehicle to move into the intersection
-/// Returns (is_safe, crash_pair)
+/// Returns (is_safe, crash_pair, close_pair)
 pub fn is_safe_to_move(
     vehicle: &Vehicle,
     all_vehicles: Vec<Vehicle>,
     time_per_frame: Duration,
     frames: u32,
     close_call_counter: &mut u32,
-) -> (bool, Option<(u32, u32)>) {
+) -> (bool, Option<(u32, u32)>, Option<(u32, u32)>) {
     // Safety check 1: Space before intersection (no collision check needed)
     if has_space_before_intersection(vehicle, &all_vehicles) {
-        return (true, None);
+        return (true, None, None);
     }
 
     let potential_collisions = get_potential_collision_vehicles(vehicle, all_vehicles);
 
-    // Find the FIRST unique CRASH (t=0)
-    let collision_result = potential_collisions
-        .iter()
-        .map(|other_vehicle| {
-            super::collision::check_collision(
+    // Loop 1: filtered by ID to count close calls and find unique crashes
+    let mut close_pair: Option<(u32, u32)> = None;
+    let mut is_unsafe = false;
+
+    for other in potential_collisions.iter() {
+        if vehicle.id < other.id {
+            let (is_collision, crash_pair, close_pair_data) = super::collision::check_collision(
                 vehicle,
-                other_vehicle,
+                other,
                 time_per_frame,
                 frames,
                 close_call_counter,
-            )
-        })
-        .find(|(_is_collision, crash_pair)| crash_pair.is_some());
+                false, // allow logs/counter in this filtered pass
+            );
 
-    if let Some((_, crash_pair)) = collision_result {
-        // A unique crash (t=0) was found
-        return (false, crash_pair);
+            if close_pair_data.is_some() {
+                close_pair = close_pair_data;
+            }
+
+            if crash_pair.is_some() {
+                return (false, crash_pair, close_pair);
+            }
+
+            if is_collision {
+                is_unsafe = true;
+            }
+        }
     }
 
-    // Check general safety (close calls)
-    let is_safe = !potential_collisions.iter().any(|other_vehicle| {
+    // Loop 2: comprehensive safety check (no logging/counting)
+    let is_unsafe_to_proceed = potential_collisions.iter().any(|other| {
         super::collision::check_collision(
             vehicle,
-            other_vehicle,
+            other,
             time_per_frame,
             frames,
-            close_call_counter,
+            &mut 0,
+            true, // suppress logs/counter in this comprehensive pass
         )
         .0
     });
 
-    (is_safe, None)
+    if is_unsafe || is_unsafe_to_proceed {
+        (false, None, close_pair)
+    } else {
+        (true, None, close_pair)
+    }
 }
 
 /// Check if there's space before the intersection

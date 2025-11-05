@@ -40,14 +40,15 @@ pub fn positions_overlap(pos1: &Position, pos2: &Position, safety: i32) -> bool 
 }
 
 /// Check if a vehicle will collide with another vehicle
-/// Returns (will_collide, crash_pair)
+/// Returns (will_collide, crash_pair, close_pair)
 pub fn check_collision(
     vehicle: &crate::vehicle::Vehicle,
     other: &crate::vehicle::Vehicle,
     time_per_frame: std::time::Duration,
     frames: u32,
     close_call_counter: &mut u32,
-) -> (bool, Option<(u32, u32)>) {
+    suppress_logs: bool,
+) -> (bool, Option<(u32, u32)>, Option<(u32, u32)>) {
     use crate::smart_intersection::trajectory::calculate_trajectory;
 
     let own_trajectory =
@@ -56,16 +57,21 @@ pub fn check_collision(
         calculate_trajectory(other, other.current_velocity, time_per_frame, frames);
 
     // Emergency check first (immediate collision at t=0 or t=1)
-    let (is_emergency, can_move, crash_pair) =
-        check_emergency(vehicle, other, time_per_frame, close_call_counter);
+    let (is_emergency, can_move, crash_pair, close_pair) = check_emergency(
+        vehicle,
+        other,
+        time_per_frame,
+        close_call_counter,
+        suppress_logs,
+    );
 
     if is_emergency {
-        return (!can_move, crash_pair);
+        return (!can_move, crash_pair, close_pair);
     }
 
     // Don't check against self, and give priority to cars that spawned first
     if vehicle.id == other.id || vehicle.time_in_system > other.time_in_system {
-        return (false, None);
+        return (false, None, None);
     }
 
     // Check for collisions in the trajectory
@@ -77,47 +83,28 @@ pub fn check_collision(
         if positions_overlap(&own_position, &other_position, SAFE_DISTANCE)
             || positions_overlap(&own_position, &other_position_prev, SAFE_DISTANCE)
         {
-            return (true, crash_pair);
+            return (true, crash_pair, close_pair);
         }
     }
 
-    (false, None)
+    (false, None, None)
 }
 
 /// Emergency check - checks immediate collision (t=0 and t=1)
-/// Returns (is_emergency, can_move, crash_pair)
+/// Returns (is_emergency, can_move, crash_pair, close_pair)
 fn check_emergency(
     vehicle: &crate::vehicle::Vehicle,
     other: &crate::vehicle::Vehicle,
     dt: std::time::Duration,
     close_call_counter: &mut u32,
-) -> (bool, bool, Option<(u32, u32)>) {
-    use crate::smart_intersection::trajectory::calculate_trajectory;
+    suppress_logs: bool,
+) -> (bool, bool, Option<(u32, u32)>, Option<(u32, u32)>) {
+    // Delegate to vehicle-level emergency_check so logging and counting are unified.
+    // Only let one side be responsible for logging (deterministic rule: lower id)
+    let should_log = vehicle.id < other.id;
 
-    // Check only 1 frame ahead for emergency
-    let emergency_frames = 1;
-    let own_trajectory =
-        calculate_trajectory(vehicle, vehicle.current_velocity, dt, emergency_frames);
-    let other_trajectory =
-        calculate_trajectory(other, other.current_velocity, dt, emergency_frames);
+    let (is_emergency, can_move, crash_pair, close_pair) =
+        vehicle.emergency_check(other, dt, close_call_counter, should_log, suppress_logs);
 
-    let can_move = !positions_overlap(&own_trajectory[1].0, &other_trajectory[0].0, SAFE_DISTANCE);
-
-    let mut crash_pair: Option<(u32, u32)> = None;
-
-    for t in 0..=emergency_frames as usize {
-        if vehicle.id != other.id
-            && positions_overlap(&own_trajectory[t].0, &other_trajectory[t].0, SAFE_DISTANCE)
-        {
-            // Increment close call counter
-            *close_call_counter += 1;
-
-            if t == 0 {
-                crash_pair = Some((vehicle.id, other.id));
-                // Crash detected at t=0
-            }
-            return (true, can_move, crash_pair);
-        }
-    }
-    (false, true, None)
+    (is_emergency, can_move, crash_pair, close_pair)
 }
