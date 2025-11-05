@@ -8,6 +8,7 @@ use sdl2::image::{self, InitFlag, LoadTexture};
 use sdl2::keyboard::Keycode;
 use sdl2::pixels::Color;
 use std::collections::HashMap;
+use std::collections::HashSet;
 use std::time::{Duration, Instant};
 
 use constants::*;
@@ -53,7 +54,7 @@ fn main() -> Result<(), String> {
 
     let mut vehicles = Vec::new();
     let mut spawn_queues: HashMap<(Direction, Route), u32> = HashMap::new();
-    const MAX_SPAWN_QUEUE: u32 = 1;
+    const MAX_SPAWN_QUEUE: u32 = 10000;
 
     // Stats and Control variables
     let mut max_velocity_achieved = 0;
@@ -62,7 +63,11 @@ fn main() -> Result<(), String> {
     let mut min_clearance_time = Duration::from_secs(999);
     let mut vehicles_cleared_count = 0;
 
-    let close_calls_count = 0;
+    // --- CRASH/CLOSE CALL TRACKING ---
+    let mut total_crashes: u32 = 0;
+    let mut recorded_crashes: HashSet<(u32, u32)> = HashSet::new();
+    let mut total_dangers: u32 = 0; // real close calls
+    let mut recorded_dangers: HashSet<(u32, u32)> = HashSet::new();
     let mut auto_spawn = false;
 
     let mut event_pump = sdl_context.event_pump()?;
@@ -264,11 +269,47 @@ fn main() -> Result<(), String> {
             let all_vehicles = vehicles.clone();
             for vehicle in vehicles.iter_mut() {
                 // Vehicle movement is now based on its current velocity
-                vehicle.update(all_vehicles.clone(), dt);
+                let (crash_result, danger_result) =
+                    vehicle.update(all_vehicles.clone(), dt);
+
+                // calculate crash count
+                if let Some((id_a, id_b)) = crash_result {
+                    // 1. Normalize the pair
+                    let crash_key = if id_a < id_b {
+                        (id_a, id_b)
+                    } else {
+                        (id_b, id_a)
+                    };
+
+                    // 2. Use the central set to count uniquely
+                    // The .insert() method returns true if the key was NOT already present.
+                    if recorded_crashes.insert(crash_key) {
+                        total_crashes += 1;
+                        println!("🚨 NEW CRASH RECORDED! Total Crashes: {}", total_crashes);
+                    }
+                }
+
+                // calculate uniq close call count
+                if let Some((id_a, id_b)) = danger_result {
+                    // 1. Normalize the pair
+                    let close_key = if id_a < id_b {
+                        (id_a, id_b)
+                    } else {
+                        (id_b, id_a)
+                    };
+
+                    if recorded_dangers.insert(close_key) {
+                        total_dangers += 1;
+                        println!("🚨 NEW DANGER RECORDED! Total DANGERS: {}", total_dangers);
+                    }
+                }
 
                 let speed = vehicle.current_velocity as i32;
                 max_velocity_achieved = max_velocity_achieved.max(speed);
                 min_velocity_achieved = min_velocity_achieved.min(speed);
+                if vehicle.waiting {
+                    min_velocity_achieved = 0;
+                }
             }
 
             // STEP 2: Cleanup and Stat Collection
@@ -371,7 +412,7 @@ fn main() -> Result<(), String> {
         min_velocity_achieved,
         max_clearance_time,
         min_clearance_time,
-        close_calls_count,
+        total_dangers,
     )?;
 
     // Also print to console
@@ -381,7 +422,7 @@ fn main() -> Result<(), String> {
         min_velocity_achieved,
         max_clearance_time,
         min_clearance_time,
-        close_calls_count,
+        total_dangers,
     );
     println!("{}", stats_window);
 
