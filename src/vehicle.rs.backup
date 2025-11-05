@@ -1,124 +1,14 @@
+// This file contains only the update logic and complex methods
+// Basic structs and methods have been moved to src/vehicle/
+
+// Re-export publicly so other modules can still use vehicle_backup
+pub use crate::vehicle::{Direction, Position, Route, Vehicle, VelocityTier};
+pub use crate::vehicle::{calculate_start_position, calculate_turn_point};
+
 use crate::constants::*;
-use rand::Rng;
-use sdl2::rect::Rect;
-use sdl2::render::Canvas;
-use sdl2::render::Texture;
-use sdl2::video::Window;
-use std::sync::atomic::{AtomicU32, Ordering};
-use std::time::{Duration, Instant};
-static NEXT_VEHICLE_ID: AtomicU32 = AtomicU32::new(0);
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Direction {
-    North, // Moving Up (from South)
-    South, // Moving Down (from North)
-    East,  // Moving Right (from West)
-    West,  // Moving Left (from East)
-}
-
-impl Direction {
-    fn turn(&self, route: Route) -> Direction {
-        match (self, route) {
-            (dir, Route::Straight) => *dir, // No change
-
-            // Right turns
-            (Direction::North, Route::Right) => Direction::East,
-            (Direction::East, Route::Right) => Direction::South,
-            (Direction::South, Route::Right) => Direction::West,
-            (Direction::West, Route::Right) => Direction::North,
-
-            // Left turns
-            (Direction::North, Route::Left) => Direction::West,
-            (Direction::West, Route::Left) => Direction::South,
-            (Direction::South, Route::Left) => Direction::East,
-            (Direction::East, Route::Left) => Direction::North,
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Route {
-    Right,    // r
-    Straight, // s
-    Left,     // l
-}
-#[derive(Debug, Copy, Clone)]
-pub struct Position {
-    pub x: i32,
-    pub y: i32,
-    pub w: u32,
-    pub h: u32,
-    pub direction: Direction,
-}
-
-impl Position {
-    
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[repr(i32)] // Store as i32 for easy velocity
-//have velocities be in pixels per second instead of per frame
-//also makes it easy to do the multiply and divide by 7 stuff chris mentioned
-pub enum VelocityTier {
-    Slow = 200,
-    Medium = 400,
-    Fast = 600, // made this lower to make testing easier but ok to leave as 490 so 7 * medium
-}
-
-#[derive(Clone, Debug)]
-pub struct Vehicle {
-    // pub rect: Rect,
-    pub x: i32,
-    pub y: i32,
-    pub w: u32,
-    pub h: u32,
-    pub id: u32, // a unique ID for tracking
-
-    pub start_direction: Direction,
-    pub direction: Direction,
-    pub end_direction: Direction,
-    // pub current_velocity: VelocityTier,
-    pub current_velocity: i32, // Use i32 for 1/7th logic
-    pub route: Route,
-    pub has_turned: bool,
-    pub waiting_at_intersection: bool,
-    pub in_intersection: bool,
-    pub past_intersection: bool,
-    pub turn_x: i32,
-    pub turn_y: i32,
-    pub time_in_system: Duration,
-    pub waiting: bool,
-}
+use std::time::Duration;
 
 impl Vehicle {
-    pub fn new(direction: Direction, route: Route, speed: i32) -> Self {
-        // Determine starting position and dimensions (AVs are 20/40 wide/heigh)
-
-        let (turn_x, turn_y) = Vehicle::calculate_turn_point(direction, route);
-        let (x, y, w, h) = Vehicle::calculate_start_position(direction, route);
-
-        Vehicle {
-            x: x,
-            y: y,
-            w,
-            h,
-            id: NEXT_VEHICLE_ID.fetch_add(1, Ordering::SeqCst),
-            start_direction: direction,
-            direction,
-            end_direction: direction.turn(route),
-            current_velocity: speed,
-            route,
-            has_turned: false,
-            waiting_at_intersection: false,
-            in_intersection: false,
-            past_intersection: false,
-            turn_x: turn_x - w as i32 / 2,
-            turn_y: turn_y - h as i32 / 2,
-            time_in_system: Duration::ZERO,
-            waiting: false,
-        }
-    }
-
     pub fn get_position(&self) -> Position {
         Position {
             x: self.x,
@@ -141,7 +31,7 @@ impl Vehicle {
     }
 
     /// Primary movement and logic update per frame.
-    pub fn update(&mut self, all_vehicles: Vec<Vehicle>, dt: Duration,close_call_counter: &mut u32) ->Option<(u32,u32)>{
+    pub fn update(&mut self, all_vehicles: Vec<Vehicle>, dt: Duration, close_call_counter: &mut u32) -> Option<(u32, u32)> {
         // 1. Update time in system
         self.time_in_system += dt;
         let secs_to_pass_intersection =
@@ -150,11 +40,10 @@ impl Vehicle {
             (secs_to_pass_intersection / dt.as_secs_f32()).ceil() as u32;
 
         // 3. Detect intersection entry (must run BEFORE movement and turning)
-        // if !self.in_intersection && !self.past_intersection{
         if !self.in_intersection {
             // 1. Call is_safe_to_move and capture the results, passing the counter
             let (is_safe, crash_pair) = 
-                self.is_safe_to_move(all_vehicles.clone(), dt, frames_to_pass_intersection, close_call_counter); // <-- Pass the counter
+                self.is_safe_to_move(all_vehicles.clone(), dt, frames_to_pass_intersection, close_call_counter);
             
             // 2. Check for unique CRASH (t=0) first
             if crash_pair.is_some() {
@@ -175,9 +64,9 @@ impl Vehicle {
         }
 
         // should only enter intersection if it's safe, if this hits then something went wrong and can call it a close call/ crash.
-       if self.in_intersection && !self.is_safe_to_move(all_vehicles.clone(), dt, 2, close_call_counter).0 { // <-- Pass the counter
-        return None;
-       }
+        if self.in_intersection && !self.is_safe_to_move(all_vehicles.clone(), dt, 2, close_call_counter).0 {
+            return None;
+        }
 
         self.update_position(self.calculate_new_position(self.current_velocity as f32, dt));
 
@@ -188,173 +77,9 @@ impl Vehicle {
         // Default return: no crash detected this frame
         None
     }
-    
-    /// Checks if the vehicle has crossed the intersection start boundary.
-    fn check_intersection_entry(&mut self) {
-        // let safety = self.h as i32;
-        let safety = 0;
-        let entry_detected = match self.direction {
-            // bit of extra safety, consider in intersection if within one carlength from intersection
-            Direction::North => self.y <= ROAD_END_Y + safety,
-            Direction::South => self.y + self.h as i32 >= ROAD_START_Y - safety,
-            Direction::East => self.x + self.w as i32 >= ROAD_START_X - safety,
-            Direction::West => self.x <= ROAD_END_X + safety,
-        };
 
-        if entry_detected {
-            // println!("entered intersection at: {:?}", self.get_position());
-            self.waiting_at_intersection = false;
-            self.in_intersection = true;
-            // self.current_velocity = 500;
-        }
-    }
-
-    // for some reason this causes crashes if i make this edit the waiting at intersection field instead of just return a bool
-    pub fn check_at_intersection(&self) -> bool {
-        let safety = (1.2 * self.h as f32) as i32;
-        let at_intersection = match self.direction {
-            Direction::North => self.y <= ROAD_END_Y + safety,
-            Direction::South => self.y + self.h as i32 >= ROAD_START_Y - safety,
-            Direction::East => self.x + self.w as i32 >= ROAD_START_X - safety,
-            Direction::West => self.x <= ROAD_END_X + safety,
-        };
-
-        // if at_intersection{
-        //     self.waiting_at_intersection = true;
-        // }
-        at_intersection
-    }
-
-    fn check_intersection_exit(&mut self) {
-        let safety = (1.2 * self.h as f32) as i32;
-
-        let past_intersection = match self.direction {
-            Direction::North => self.y + self.h as i32 <= ROAD_START_Y - safety,
-            Direction::South => self.y >= ROAD_END_Y + safety,
-            Direction::East => self.x >= ROAD_END_X + safety,
-            Direction::West => self.x + self.w as i32 <= ROAD_START_X - safety,
-        };
-
-        if past_intersection {
-            self.current_velocity = VelocityTier::Fast as i32;
-            self.in_intersection = false;
-            self.past_intersection = true;
-        }
-    }
-
-    fn calculate_turn_point(direction: Direction, route: Route) -> (i32, i32) {
-        let lane = LANE_WIDTH as i32;
-
-        match (direction, route) {
-            // NORTHBOUND
-            (Direction::North, Route::Left) => {
-                (CENTER_X + CENTER_LANE_OFFSET, CENTER_Y - CENTER_LANE_OFFSET)
-            } // North -> West (left lane) (475,425)
-            (Direction::North, Route::Right) => (
-                CENTER_X + lane * 2 + CENTER_LANE_OFFSET,
-                CENTER_Y + lane * 2 + CENTER_LANE_OFFSET,
-            ), // North -> East (right lane)  (575, 575)
-            (Direction::North, Route::Straight) => (
-                CENTER_X + lane + CENTER_LANE_OFFSET,
-                CENTER_Y + lane + CENTER_LANE_OFFSET,
-            ), // Straight lane center (525,525 )
-
-            // SOUTHBOUND
-            (Direction::South, Route::Left) => {
-                (CENTER_X - CENTER_LANE_OFFSET, CENTER_Y + CENTER_LANE_OFFSET)
-            } // South -> East (left lane) (425,475)
-            (Direction::South, Route::Right) => (
-                CENTER_X - lane * 2 - CENTER_LANE_OFFSET,
-                CENTER_Y - lane * 2 - CENTER_LANE_OFFSET,
-            ), // South -> West (right lane) (325,325)
-            (Direction::South, Route::Straight) => (
-                CENTER_X - lane - CENTER_LANE_OFFSET,
-                CENTER_Y + lane - CENTER_LANE_OFFSET,
-            ), // Straight lane center (475,475)
-
-            // EASTBOUND
-            (Direction::East, Route::Left) => {
-                (CENTER_X + CENTER_LANE_OFFSET, CENTER_Y + CENTER_LANE_OFFSET)
-            } // East -> North (left lane) (475, 475)
-            (Direction::East, Route::Right) => (
-                CENTER_X - lane * 2 - CENTER_LANE_OFFSET,
-                CENTER_Y + lane * 2 + CENTER_LANE_OFFSET,
-            ), // East -> South (right lane) (325, 575)
-            (Direction::East, Route::Straight) => (
-                CENTER_X + lane + CENTER_LANE_OFFSET,
-                CENTER_Y + lane + CENTER_LANE_OFFSET,
-            ), // Straight lane center (525,525)
-
-            // WESTBOUND
-            (Direction::West, Route::Left) => {
-                (CENTER_X - CENTER_LANE_OFFSET, CENTER_Y - CENTER_LANE_OFFSET)
-            } // West -> South (left lane) (425, 425)
-            (Direction::West, Route::Right) => (
-                CENTER_X + lane * 2 + CENTER_LANE_OFFSET,
-                CENTER_Y - lane * 2 - CENTER_LANE_OFFSET,
-            ), // West -> North (right lane) (575, 325)
-            (Direction::West, Route::Straight) => (
-                CENTER_X - lane - CENTER_LANE_OFFSET,
-                CENTER_Y - lane - CENTER_LANE_OFFSET,
-            ), // Straight lane center (325,325)
-        }
-    }
-
-    fn calculate_start_position(direction: Direction, route: Route) -> (i32, i32, u32, u32) {
-        let off_screen: i32 = -(VEHICLE_MAX as i32);
-        let lane = LANE_WIDTH as i32;
-        let lanes_from_edge = match route {
-            Route::Left => 0,
-            Route::Straight => 1,
-            Route::Right => 2,
-        };
-        let gap = ((LANE_WIDTH - VEHICLE_MIN) / 2) as i32; // space between lane and vehicle
-
-        match direction {
-            Direction::North => (
-                CENTER_X + lanes_from_edge * lane + gap,
-                SCREEN_BOTTOM_Y,
-                VEHICLE_MIN,
-                VEHICLE_MAX,
-            ),
-            Direction::South => (
-                CENTER_X - (1 + lanes_from_edge) * lane + gap,
-                off_screen,
-                VEHICLE_MIN,
-                VEHICLE_MAX,
-            ),
-            Direction::East => (
-                off_screen,
-                CENTER_Y + lanes_from_edge * lane + gap,
-                VEHICLE_MAX,
-                VEHICLE_MIN,
-            ),
-            Direction::West => (
-                SCREEN_RIGHT_X,
-                CENTER_Y - (1 + lanes_from_edge) * lane + gap,
-                VEHICLE_MAX,
-                VEHICLE_MIN,
-            ),
-        }
-    }
-
-    /// method to check if a vehicle is still on screen
-    pub fn is_on_screen(&self) -> bool {
-        let rect = self.get_rect();
-        // Allow vehicle to fully leave the screen
-        match self.direction {
-            Direction::North => rect.y() > -50,
-            Direction::South => rect.y() < 850,
-            Direction::East => rect.x() < 850,
-            Direction::West => rect.x() > -50,
-        }
-    }
-
-    // returns (new_x position, new_y position, new width, new height ). if turning width and height get swapped, if not turning they stay the same.
+    // returns (new_x position, new_y position, new width, new height). if turning width and height get swapped, if not turning they stay the same.
     fn calculate_new_position(&self, velocity: f32, time: Duration) -> Position {
-        //not sure if i want this as a method on a vehicle that uses it's current position or to takes arbitrary start positions/ values.
-        // initially made to be arbitrary with below variables but for now using self
-        // still inputting velocity manually as point is to calculate potential positions for velocities before changing it
         let (start_x, start_y, turn_x, turn_y, direction, end_direction) = (
             self.x,
             self.y,
@@ -440,18 +165,18 @@ impl Vehicle {
     }
 
     pub fn is_safe_to_move(
-    &self,
-    all_vehicles: Vec<Vehicle>,
-    time_per_frame: Duration,
-    frames: u32,
-    close_call_counter: &mut u32,
-) -> (bool, Option<(u32, u32)>) {
-    crate::smart_intersection::is_safe_to_move(
-        self,
-        all_vehicles,
-        time_per_frame,
-        frames,
-        close_call_counter,
-    )
-}
+        &self,
+        all_vehicles: Vec<Vehicle>,
+        time_per_frame: Duration,
+        frames: u32,
+        close_call_counter: &mut u32,
+    ) -> (bool, Option<(u32, u32)>) {
+        crate::smart_intersection::is_safe_to_move(
+            self,
+            all_vehicles,
+            time_per_frame,
+            frames,
+            close_call_counter,
+        )
+    }
 }

@@ -1,8 +1,4 @@
 use crate::constants::*;
-use sdl2::rect::Rect;
-use sdl2::render::Canvas;
-use sdl2::render::Texture;
-use sdl2::video::Window;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
@@ -86,8 +82,8 @@ pub struct Vehicle {
 impl Vehicle {
     /// Create a new vehicle
     pub fn new(direction: Direction, route: Route, speed: i32) -> Self {
-        let (turn_x, turn_y) = super::movement::calculate_turn_point(direction, route);
-        let (x, y, w, h) = super::movement::calculate_start_position(direction, route);
+        let (turn_x, turn_y) = calculate_turn_point(direction, route);
+        let (x, y, w, h) = calculate_start_position(direction, route);
 
         Vehicle {
             x,
@@ -111,49 +107,14 @@ impl Vehicle {
         }
     }
 
-    /// Get vehicle's current position
-    pub fn get_position(&self) -> Position {
-        Position {
-            x: self.x,
-            y: self.y,
-            w: self.w,
-            h: self.h,
-            direction: self.direction,
-        }
-    }
-
-    /// Update vehicle's position
-    pub fn update_position(&mut self, new_position: Position) {
-        self.x = new_position.x;
-        self.y = new_position.y;
-        self.w = new_position.w;
-        self.h = new_position.h;
-        if self.direction != new_position.direction {
-            self.direction = new_position.direction;
-            self.has_turned = true;
-        }
-    }
-
     /// Check if vehicle is still on screen
     pub fn is_on_screen(&self) -> bool {
-        // Allow vehicle to fully leave the screen
         match self.direction {
             Direction::North => self.y > -50,
             Direction::South => self.y < 850,
             Direction::East => self.x < 850,
             Direction::West => self.x > -50,
         }
-    }
-
-    /// Draw the vehicle
-    pub fn draw(&self, canvas: &mut Canvas<Window>, texture: &Texture) {
-        let sprite_rect = match self.direction {
-            Direction::North => Rect::new(0, 0, 64, 64),
-            Direction::South => Rect::new(128, 0, 64, 64),
-            Direction::East => Rect::new(64, 0, 64, 64),
-            Direction::West => Rect::new(192, 0, 64, 64),
-        };
-        let _ = canvas.copy(texture, Some(sprite_rect), Some(Rect::new(self.x, self.y, self.w, self.h)));
     }
 
     /// Check if at intersection
@@ -208,5 +169,103 @@ impl Vehicle {
             self.in_intersection = false;
             self.past_intersection = true;
         }
+    }
+}
+
+/// Calculate starting position for a new vehicle
+pub fn calculate_start_position(direction: Direction, route: Route) -> (i32, i32, u32, u32) {
+    let off_screen: i32 = -(VEHICLE_MAX as i32);
+    let lane = LANE_WIDTH as i32;
+    let lanes_from_edge = match route {
+        Route::Left => 0,
+        Route::Straight => 1,
+        Route::Right => 2,
+    };
+    let gap = ((LANE_WIDTH - VEHICLE_MIN) / 2) as i32; // space between lane and vehicle
+
+    match direction {
+        Direction::North => (
+            CENTER_X + lanes_from_edge * lane + gap,
+            SCREEN_BOTTOM_Y,
+            VEHICLE_MIN,
+            VEHICLE_MAX,
+        ),
+        Direction::South => (
+            CENTER_X - (1 + lanes_from_edge) * lane + gap,
+            off_screen,
+            VEHICLE_MIN,
+            VEHICLE_MAX,
+        ),
+        Direction::East => (
+            off_screen,
+            CENTER_Y + lanes_from_edge * lane + gap,
+            VEHICLE_MAX,
+            VEHICLE_MIN,
+        ),
+        Direction::West => (
+            SCREEN_RIGHT_X,
+            CENTER_Y - (1 + lanes_from_edge) * lane + gap,
+            VEHICLE_MAX,
+            VEHICLE_MIN,
+        ),
+    }
+}
+
+/// Calculate turn point for a vehicle based on direction and route
+pub fn calculate_turn_point(direction: Direction, route: Route) -> (i32, i32) {
+    let lane = LANE_WIDTH as i32;
+
+    match (direction, route) {
+        // NORTHBOUND
+        (Direction::North, Route::Left) => {
+            (CENTER_X + CENTER_LANE_OFFSET, CENTER_Y - CENTER_LANE_OFFSET)
+        } // North -> West (left lane) (475,425)
+        (Direction::North, Route::Right) => (
+            CENTER_X + lane * 2 + CENTER_LANE_OFFSET,
+            CENTER_Y + lane * 2 + CENTER_LANE_OFFSET,
+        ), // North -> East (right lane)  (575, 575)
+        (Direction::North, Route::Straight) => (
+            CENTER_X + lane + CENTER_LANE_OFFSET,
+            CENTER_Y + lane + CENTER_LANE_OFFSET,
+        ), // Straight lane center (525,525 )
+
+        // SOUTHBOUND
+        (Direction::South, Route::Left) => {
+            (CENTER_X - CENTER_LANE_OFFSET, CENTER_Y + CENTER_LANE_OFFSET)
+        } // South -> East (left lane) (425,475)
+        (Direction::South, Route::Right) => (
+            CENTER_X - lane * 2 - CENTER_LANE_OFFSET,
+            CENTER_Y - lane * 2 - CENTER_LANE_OFFSET,
+        ), // South -> West (right lane) (325,325)
+        (Direction::South, Route::Straight) => (
+            CENTER_X - lane - CENTER_LANE_OFFSET,
+            CENTER_Y + lane - CENTER_LANE_OFFSET,
+        ), // Straight lane center (475,475)
+
+        // EASTBOUND
+        (Direction::East, Route::Left) => {
+            (CENTER_X + CENTER_LANE_OFFSET, CENTER_Y + CENTER_LANE_OFFSET)
+        } // East -> North (left lane) (475, 475)
+        (Direction::East, Route::Right) => (
+            CENTER_X - lane * 2 - CENTER_LANE_OFFSET,
+            CENTER_Y + lane * 2 + CENTER_LANE_OFFSET,
+        ), // East -> South (right lane) (325, 575)
+        (Direction::East, Route::Straight) => (
+            CENTER_X + lane + CENTER_LANE_OFFSET,
+            CENTER_Y + lane + CENTER_LANE_OFFSET,
+        ), // Straight lane center (525,525)
+
+        // WESTBOUND
+        (Direction::West, Route::Left) => {
+            (CENTER_X - CENTER_LANE_OFFSET, CENTER_Y - CENTER_LANE_OFFSET)
+        } // West -> South (left lane) (425, 425)
+        (Direction::West, Route::Right) => (
+            CENTER_X + lane * 2 + CENTER_LANE_OFFSET,
+            CENTER_Y - lane * 2 - CENTER_LANE_OFFSET,
+        ), // West -> North (right lane) (575, 325)
+        (Direction::West, Route::Straight) => (
+            CENTER_X - lane - CENTER_LANE_OFFSET,
+            CENTER_Y - lane - CENTER_LANE_OFFSET,
+        ), // Straight lane center (325,325)
     }
 }
